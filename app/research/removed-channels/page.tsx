@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { ArchiveIcon, PenIcon, SearchIcon } from "@/components/icons";
+import type { CSSProperties } from "react";
+import { explain, explainScore } from "@/components/explain";
 import { formatCompact, formatMultiplier } from "@/lib/format";
 import { PageHeader } from "@/components/page-header";
 import { Paywall } from "@/components/paywall";
@@ -70,6 +72,7 @@ export default async function RemovedChannelsPage({ searchParams }: { searchPara
     const topic = channel?.niche_labels?.[0] ?? channel?.niche_category ?? "";
     return `/research/scriptwriter?${new URLSearchParams({ idea: withoutHashtags(title), ...(topic ? { topic } : {}) })}`;
   };
+  const topIdeaViews = Math.max(...ideas.map((v) => v.view_count), 1);
   const canLoadMore = channels.length === limit && limit < MAX_LIMIT;
   const href = (overrides: Record<string, string>) => {
     const next = new URLSearchParams({ ...(q ? { q } : {}), sort: sort.key, ...overrides });
@@ -103,14 +106,23 @@ export default async function RemovedChannelsPage({ searchParams }: { searchPara
             <p className="muted">Their biggest videos. The idea already pulled the views, and the channel that made it is gone.</p>
           </div>
           <ol className="proven-list">
-            {ideas.map((video) => (
-              <li key={video.video_id}>
+            {ideas.map((video, i) => (
+              <li key={video.video_id} style={{ "--i": Math.min(i, 12), "--w": Math.sqrt(video.view_count / topIdeaViews) } as CSSProperties}>
+                <span className="proven-rank" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
                 <div className="proven-text">
                   <strong>{video.title}</strong>
                   <span className="muted">
                     {video.channel_title} · {video.format === "short" ? "Short" : "Video"} · {formatCompact(video.view_count)} views
-                    {(video.outlier_score ?? 0) >= 1.5 ? ` · ${formatMultiplier(video.outlier_score)} their usual` : ""}
+                    {(video.outlier_score ?? 0) >= 1.5 ? (
+                      <>
+                        {" · "}
+                        <span {...explain(explainScore(video.view_count, video.channel_median_views, video.outlier_score))}>{formatMultiplier(video.outlier_score)} their usual</span>
+                      </>
+                    ) : null}
                   </span>
+                  <span className="proven-bar" aria-hidden="true" />
                 </div>
                 <Link href={writeHref(video.title, video.channel_id)} className="button-ghost button-small proven-write">
                   <PenIcon size={13} /> Write my version

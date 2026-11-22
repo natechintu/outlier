@@ -1,3 +1,4 @@
+import { explain } from "@/components/explain";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { VideoCard } from "@/components/video-card";
@@ -73,7 +74,19 @@ export default async function ViralPage({ searchParams }: { searchParams: Search
         <strong>{shown.length}</strong> video{shown.length === 1 ? "" : "s"} from {channels} channel{channels === 1 ? "" : "s"}
         {typical !== null ? (
           <>
-            , typically <span className="vv-meta-score">{formatMultiplier(typical)}</span> their channel&apos;s usual views
+            , typically{" "}
+            <span
+              className="vv-meta-score"
+              {...explain({
+                title: "Typical score here",
+                result: ["Middle score", formatMultiplier(typical)],
+                note: "Each video's views divided by its channel's usual views, then the middle one of all the videos on screen. Half did better than this.",
+                signal: true,
+              })}
+            >
+              {formatMultiplier(typical)}
+            </span>{" "}
+            their channel&apos;s usual views
           </>
         ) : null}
         . <span className="vv-meta-hint">Click a thumbnail to watch it here.</span>
@@ -149,7 +162,23 @@ function WhatWorks({ explained, breakdowns, state }: { explained: VideoFeedRow[]
                           {row.count} <small>of {explained.length}</small>
                         </span>
                         <span className="vv-work-bar" aria-hidden="true" />
-                        {row.median !== null ? <span className="vv-work-median">{formatMultiplier(row.median)} typical</span> : null}
+                        {row.median !== null ? (
+                          <span
+                            className="vv-work-median"
+                            {...explain(
+                              {
+                                title: termLabel(TERMS[column.param], row.key) ?? "This pattern",
+                                rows: [["Videos using it", `${row.count} of ${explained.length}`]],
+                                result: ["Their middle score", formatMultiplier(row.median)],
+                                note: "Half of these videos beat their channel's usual views by more than this. Click to see only them.",
+                                signal: row.median >= 1.5,
+                              },
+                              false,
+                            )}
+                          >
+                            {formatMultiplier(row.median)} typical
+                          </span>
+                        ) : null}
                       </Link>
                     </li>
                   );

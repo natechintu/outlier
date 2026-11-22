@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- YouTube avatars and thumbnails are already CDN-optimized */
+import { CountUp } from "@/components/count-up";
+import { explain, explainGain, explainScore } from "@/components/explain";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { TrackChannelForm } from "@/components/track-channel-form";
@@ -107,12 +109,16 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Sea
           <dl className="tc-sum">
             <div style={{ "--i": 0 } as CSSProperties}>
               <dt>Subscribers gained this week</dt>
-              <dd>+{formatCompact(subsWeek)}</dd>
+              <dd {...explain(explainGain("Subscribers gained this week", subsWeek, "last 7 days, all tracked channels"))}>
+                <CountUp value={`+${formatCompact(subsWeek)}`} />
+              </dd>
               <small>across {tracked.length} channel{tracked.length === 1 ? "" : "s"}</small>
             </div>
             <div style={{ "--i": 1 } as CSSProperties}>
               <dt>Views gained this week</dt>
-              <dd>+{formatCompact(viewsWeek)}</dd>
+              <dd {...explain(explainGain("Views gained this week", viewsWeek, "last 7 days, all tracked channels"))}>
+                <CountUp value={`+${formatCompact(viewsWeek)}`} />
+              </dd>
               <small>from the daily refreshes</small>
             </div>
             <div className="tc-sum-best" style={{ "--i": 2 } as CSSProperties}>
@@ -120,7 +126,9 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Sea
               {best ? (
                 <>
                   <dd>
-                    <span className="tc-score">{formatMultiplier(best.outlier_score)}</span>
+                    <span className="tc-score" {...explain(explainScore(best.view_count, best.channel_median_views, best.outlier_score))}>
+                      {formatMultiplier(best.outlier_score)}
+                    </span>
                     <a href={`https://www.youtube.com/watch?v=${best.youtube_video_id}`} target="_blank" rel="noreferrer" title={best.title}>
                       {best.title}
                     </a>

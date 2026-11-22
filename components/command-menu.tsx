@@ -253,7 +253,13 @@ export function CommandMenu({ isAdmin, freePlan, writerOpen }: { isAdmin: boolea
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, 12);
-    return [...actions.map((command) => ({ command, hits: new Set<number>() })), ...ranked];
+    // One heading per group: groups in the order of their best match, best first inside each.
+    const order = [...new Set(ranked.map((r) => r.command.group))];
+    const grouped = order.flatMap((group) => ranked.filter((r) => r.command.group === group));
+    const doing = actions.map((command) => ({ command, hits: new Set<number>() }));
+    // A page or channel whose name starts with what you typed is almost certainly where you're going.
+    const sure = (ranked[0]?.score ?? 0) >= 100;
+    return sure ? [...grouped, ...doing] : [...doing, ...grouped];
   }, [query, data, recent, pathname, pages]);
 
   // Keep the highlight in range as results change.

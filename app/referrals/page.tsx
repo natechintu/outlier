@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import type { CSSProperties } from "react";
+import { CountUp } from "@/components/count-up";
 import { UsersIcon } from "@/components/icons";
 import { ReferralShare } from "@/components/referral-share";
 import { requireApprovedUser } from "@/lib/auth/session";
@@ -28,6 +30,15 @@ export default async function ReferralsPage() {
     { label: "Bonus credits earned", value: formatNumber(summary.creditsEarned) },
   ];
   const next = summary.next;
+  // The track: one stop per milestone, evenly spaced, filled to how far along you are between them.
+  const stops = summary.milestones;
+  const reached = stops.filter((m) => summary.accounts >= m.at).length;
+  const fill =
+    stops.length === 0
+      ? 0
+      : reached >= stops.length
+        ? 1
+        : (reached + (summary.accounts - (reached === 0 ? 0 : stops[reached - 1]!.at)) / (stops[reached]!.at - (reached === 0 ? 0 : stops[reached - 1]!.at))) / stops.length;
 
   return (
     <div className="dash">
@@ -92,10 +103,42 @@ export default async function ReferralsPage() {
         {stats.map((s) => (
           <div key={s.label} className="intel-glance-item">
             <span className="intel-glance-label">{s.label}</span>
-            <span className="intel-glance-value">{s.value}</span>
+            <span className="intel-glance-value">
+              <CountUp value={s.value} />
+            </span>
           </div>
         ))}
       </div>
+
+      {stops.length > 0 ? (
+        <section className="intel-card rf-card" aria-labelledby="rf-title">
+          <header className="intel-card-head">
+            <div>
+              <h2 id="rf-title">Your milestones</h2>
+              <p className="intel-muted">
+                {summary.accounts === 1 ? "1 friend has" : `${formatNumber(summary.accounts)} friends have`} made an account
+                {next ? `. ${formatNumber(next.at - summary.accounts)} more to the next bonus.` : ". Every milestone reached; the last one keeps repeating."}
+              </p>
+            </div>
+          </header>
+          <div className="rf-track" style={{ "--fill": fill, "--n": stops.length } as CSSProperties}>
+            <span className="rf-line" aria-hidden="true">
+              <span className="rf-line-fill" />
+            </span>
+            <ol className="rf-stops">
+              {stops.map((m, i) => (
+                <li key={m.at} className="rf-stop" data-reached={summary.accounts >= m.at ? "" : undefined} data-next={next?.at === m.at ? "" : undefined} style={{ "--i": i } as CSSProperties}>
+                  <span className="rf-dot" aria-hidden="true" />
+                  <strong>
+                    {m.at} friend{m.at === 1 ? "" : "s"}
+                  </strong>
+                  <span>{formatNumber(totalCreditsAt(summary.milestones, summary.referrerCredits, m.at))} credits</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      ) : null}
 
       <section className="intel-card">
         <header className="intel-card-head">

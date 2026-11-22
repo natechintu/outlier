@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { OPEN_COMMAND_MENU } from "./command-menu";
 import { ChevronDownIcon, LockIcon, SearchIcon, ZapIcon } from "./icons";
 import { ACCOUNT, ADMIN, MAIN, isActive, isGroup, type NavItem } from "./nav-items";
@@ -41,6 +41,8 @@ export function SidebarNav({
   credits?: SidebarCredits;
 }) {
   const pathname = usePathname();
+  const navRef = useRef<HTMLElement>(null);
+  const [ink, setInk] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const main = isAdmin ? [...MAIN, ADMIN] : MAIN;
   const groups = main.filter(isGroup);
   // One group open at a time, so the menu always fits the window: the one holding
@@ -55,6 +57,30 @@ export function SidebarNav({
   }
   const toggle = (id: string) => setOpen(open === id ? null : id);
 
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const link = nav.querySelector<HTMLElement>('a.nav-link[aria-current="page"]');
+      const group = link?.closest<HTMLElement>(".nav-group");
+      // In a folded group the row is out of sight, so the tile hides with it.
+      if (!link || (group && !group.hasAttribute("data-open"))) return setInk(null);
+      const a = link.getBoundingClientRect();
+      const b = nav.getBoundingClientRect();
+      if (a.height === 0) return setInk(null);
+      setInk({ x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height });
+    };
+    measure();
+    // Groups animate their height, so follow the layout until it settles.
+    const observer = new ResizeObserver(measure);
+    nav.querySelectorAll(".nav-sub-clip, .nav-section").forEach((el) => observer.observe(el));
+    nav.addEventListener("transitionend", measure);
+    return () => {
+      observer.disconnect();
+      nav.removeEventListener("transitionend", measure);
+    };
+  }, [pathname, open]);
+
   const link = (item: NavItem, extra?: { value?: string; level?: string }) => {
     const active = isActive(pathname, item.href);
     const Icon = item.icon;
@@ -62,8 +88,6 @@ export function SidebarNav({
     const { locked, proLocked, badge } = navAccess(item, freePlan, writerOpen);
     return (
       <Link key={item.href} href={item.href} className="nav-link" aria-current={active ? "page" : undefined}>
-        {/* The current page's tile: one element that glides from page to page as you move around (app/experience.css). */}
-        {active ? <span className="nav-ink" aria-hidden="true" /> : null}
         <span className="nav-icon">
           <Icon size={17} />
         </span>
@@ -86,7 +110,9 @@ export function SidebarNav({
   const credit = credits ? creditsLabel(credits) : null;
 
   return (
-    <nav className="sidebar-nav" aria-label="Main">
+    <nav className="sidebar-nav" aria-label="Main" ref={navRef}>
+      {/* The current page's tile: one element that glides to whichever page you move to (app/experience.css). */}
+      {ink ? <span className="nav-ink" aria-hidden="true" style={{ transform: `translate(${ink.x}px, ${ink.y}px)`, width: ink.w, height: ink.h } as CSSProperties} /> : null}
       {/* Opens the command menu (components/command-menu.tsx), which also answers Ctrl+K anywhere. */}
       <button type="button" className="sidebar-search sidebar-search-button" onClick={() => window.dispatchEvent(new Event(OPEN_COMMAND_MENU))}>
         <SearchIcon size={15} />

@@ -19,6 +19,8 @@ import { PRESENTATIONS, TONES, VIDEO_STYLES, termDescription, termLabel } from "
 import { formatCompact, formatMultiplier, hoursSince, timeAgo } from "@/lib/format";
 import type { ShortsChannelWithPreviews } from "@/lib/services/research-service";
 import { setChannelTracked } from "./actions";
+import { CountUp } from "@/components/count-up";
+import { explain } from "@/components/explain";
 
 export function ChannelCard({
   channel,
@@ -83,14 +85,25 @@ export function ChannelCard({
         </div>
 
         <div className="channel-pills">
-          <span className="pill" title="Average views per Short (recent Shorts)">
+          <span
+            className="pill"
+            {...explain({
+              title: "Average views per Short",
+              result: ["Average", formatCompact(channel.avg_short_views)],
+              note: "Across its recent Shorts. One viral Short can pull this up a lot, so check the median below too.",
+            })}
+          >
             <EyeIcon size={14} />
-            <strong>{formatCompact(channel.avg_short_views)}</strong>
+            <strong>
+              <CountUp value={formatCompact(channel.avg_short_views)} />
+            </strong>
             <span className="pill-unit">AVG</span>
           </span>
-          <span className="pill" title="Total channel views">
+          <span className="pill">
             <TrendingIcon size={14} />
-            <strong>{formatCompact(channel.view_count)}</strong>
+            <strong>
+              <CountUp value={formatCompact(channel.view_count)} />
+            </strong>
             <span className="pill-unit">TOTAL</span>
           </span>
           <span className="pill" title="Videos on the channel">
@@ -199,19 +212,41 @@ export function ChannelCard({
       </div>
 
       <div className="channel-facts">
-        <span title="Shorts posted in the last 30 days">
+        <span
+          {...explain({
+            title: "Shorts in the last 30 days",
+            result: ["Posted", String(channel.shorts_last_30d)],
+            note: channel.shorts_last_30d >= 20 ? "Posting most days. Channels that post often find a hit sooner." : channel.shorts_last_30d >= 8 ? "A steady few a week." : "Posting rarely right now.",
+          })}
+        >
           <strong>{channel.shorts_last_30d}</strong> Shorts/30d
         </span>
-        <span className="dot-sep" title="Median views of recent Shorts">
+        <span
+          className="dot-sep"
+          {...explain({
+            title: "Median views",
+            result: ["Middle Short", formatCompact(channel.median_short_views)],
+            note: "Line its recent Shorts up by views and take the one in the middle. This is what a normal Short does here, without the lucky hits.",
+          })}
+        >
           <strong>{formatCompact(channel.median_short_views)}</strong> median
         </span>
         <span
           className={`dot-sep ${topMultiplier !== null && topMultiplier >= 2.5 ? "signal-hot" : ""}`}
-          title={`Top Short's views (${formatCompact(channel.top_short_views)}) ÷ the channel's median Short`}
+          {...explain({
+            title: "Top Short",
+            rows: [
+              ["Its best Short", formatCompact(channel.top_short_views)],
+              ["Its median Short", formatCompact(channel.median_short_views)],
+            ],
+            result: ["Best ÷ median", formatMultiplier(topMultiplier)],
+            note: "How far its biggest hit beat a normal Short. A big number means one idea took off well past its usual audience.",
+            signal: topMultiplier !== null && topMultiplier >= 2.5,
+          })}
         >
           <strong>{formatMultiplier(topMultiplier)}</strong> top Short
         </span>
-        <span className="facts-right muted" title="The rest of this channel's numbers are on its details page">
+        <span className="facts-right muted">
           Last Short {timeAgo(channel.last_short_at)}
         </span>
       </div>
@@ -263,9 +298,16 @@ function VphStat({ live, recent }: { live: number | null; recent: number | null 
     <span
       className="growth-tile"
       data-direction={value ? "up" : "flat"}
-      title={live !== null ? "Current views per hour across recently checked Shorts" : "Average views per hour since upload, Shorts from the last 7 days"}
+      {...explain({
+        title: "Views per hour",
+        result: ["Right now", value === null ? "—" : `${formatCompact(Math.round(value))}/h`],
+        note:
+          live !== null
+            ? "Measured from repeated checks on its recent Shorts: how fast they're gaining views at the moment."
+            : "Its Shorts from the last 7 days, views divided by hours since each went up. A live rate appears once they've been checked a few times.",
+      })}
     >
-      <strong>{value === null ? "—" : formatCompact(Math.round(value))}</strong>
+      <strong>{value === null ? "—" : <CountUp value={formatCompact(Math.round(value))} />}</strong>
       <span className="growth-tile-label">views/hr{live === null && recent !== null ? " · 7d avg" : ""}</span>
     </span>
   );
@@ -300,8 +342,7 @@ function GrowthStat({ label, value }: { label: string; value: number | null }) {
   return (
     <span className="growth-tile" data-direction={direction}>
       <strong>
-        {value > 0 ? "+" : value < 0 ? "−" : ""}
-        {formatCompact(Math.abs(value))}
+        <CountUp value={`${value > 0 ? "+" : value < 0 ? "−" : ""}${formatCompact(Math.abs(value))}`} />
       </strong>
       <span className="growth-tile-label">{label}</span>
     </span>

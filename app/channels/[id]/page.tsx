@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ExternalIcon } from "@/components/icons";
 import { LineChart } from "@/components/line-chart";
+import { CountUp } from "@/components/count-up";
+import { explain, explainGain, explainHitRate, explainTypical } from "@/components/explain";
 import { VideoCard } from "@/components/video-card";
 import { WatchGrid } from "@/components/watch-grid";
 import { watchItems } from "@/components/watch-items";
@@ -89,17 +91,19 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
       <dl className="ch-stats">
         <div style={{ "--i": 0 } as CSSProperties}>
           <dt>Subscribers</dt>
-          <dd>{channel.hidden_subscriber_count ? "Hidden" : formatCompact(channel.subscriber_count)}</dd>
+          <dd>{channel.hidden_subscriber_count ? "Hidden" : <CountUp value={formatCompact(channel.subscriber_count)} />}</dd>
           <Change value={growth.subs7d} suffix="this week" />
         </div>
         <div style={{ "--i": 1 } as CSSProperties}>
           <dt>Views gained this week</dt>
-          <dd>{growth.views7d === null ? "—" : `+${formatCompact(growth.views7d)}`}</dd>
+          <dd {...explain(explainGain("Views gained this week", growth.views7d, "last 7 days"))}>{growth.views7d === null ? "—" : <CountUp value={`+${formatCompact(growth.views7d)}`} />}</dd>
           <small>{growth.views24h === null ? "Fills in after a few daily syncs" : `+${formatCompact(growth.views24h)} in the last day`}</small>
         </div>
         <div style={{ "--i": 2 } as CSSProperties}>
           <dt>Uploads, last 30 days</dt>
-          <dd>{lastMonth}</dd>
+          <dd>
+            <CountUp value={String(lastMonth)} />
+          </dd>
           <small>
             {lastMonth > 1 ? `About one every ${Math.max(1, Math.round(30 / lastMonth))} day${Math.round(30 / lastMonth) === 1 ? "" : "s"}` : "Quiet lately"}
             {videos[0] ? ` · last ${timeAgo(videos[0].published_at)}` : ""}
@@ -107,8 +111,16 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
         </div>
         <div style={{ "--i": 3 } as CSSProperties}>
           <dt>Typical views per upload</dt>
-          <dd>{typical === null ? "—" : formatCompact(typical)}</dd>
-          <small>{hits.of > 0 ? `${hits.hits} of the last ${hits.of} doubled it` : `${formatNumber(channel.video_count)} videos in all`}</small>
+          <dd {...explain(explainTypical(typical, videos.length))}>{typical === null ? "—" : <CountUp value={formatCompact(typical)} />}</dd>
+          <small>
+            {hits.of > 0 ? (
+              <span {...explain(explainHitRate(hits.hits, hits.of))}>
+                {hits.hits} of the last {hits.of} doubled it
+              </span>
+            ) : (
+              `${formatNumber(channel.video_count)} videos in all`
+            )}
+          </small>
         </div>
       </dl>
 

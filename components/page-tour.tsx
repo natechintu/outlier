@@ -46,8 +46,8 @@ function present(steps: TourStep[]): TourStep[] {
   });
 }
 
-/** Something else is up on screen (a popup or menu), so a tour would be talking over it. */
-const busy = () => document.querySelector("dialog[open], .whats-new-backdrop, .sw-tour") !== null;
+/** Something else is up on screen (a popup or menu), or the page is still streaming in, so a tour would be talking over it. */
+const busy = () => document.querySelector("dialog[open], .whats-new-backdrop, .sw-tour, .dash-skeleton, .home-story-skeleton, .skeleton-card, .sk-row") !== null;
 
 /**
  * A short guided walk through a page the first time someone opens it: it
@@ -110,6 +110,8 @@ function TourRunner({ tour }: { tour: Tour }) {
       const r = el.getBoundingClientRect();
       const block = r.height > window.innerHeight * 0.55 ? "start" : "center";
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Clear of the sticky top bar.
+      (el as HTMLElement).style.scrollMarginTop = "88px";
       el.scrollIntoView({ behavior: calm ? "auto" : "smooth", block });
     }
     document.addEventListener("scroll", measure, { passive: true, capture: true });

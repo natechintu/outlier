@@ -23,7 +23,9 @@ import { getServices } from "@/lib/services";
 import type { ChannelSummary } from "@/lib/services/dashboard-service";
 import type { SavedNiche } from "@/lib/niches/saved";
 import { AutoRefresh } from "./auto-refresh";
+import { Sparkline } from "./sparkline";
 import { CountUp } from "@/components/count-up";
+import { explain, explainEngagement, explainGain, explainScore, explainTypical, type Explanation } from "@/components/explain";
 import type { VideoFeedRow } from "@/types/database";
 
 type IconType = ComponentType<{ size?: number }>;
@@ -87,13 +89,12 @@ function Empty({ title, children, action }: { title: string; children?: ReactNod
   );
 }
 
-function Delta({ value, suffix }: { value: number | null; suffix?: string }) {
+function Delta({ value, suffix, why }: { value: number | null; suffix?: string; why?: Explanation }) {
   if (value === null) return <span className="dash-delta" data-dir="none">—{suffix ? ` ${suffix}` : ""}</span>;
   const dir = value > 0 ? "up" : value < 0 ? "down" : "flat";
   return (
-    <span className="dash-delta" data-dir={dir}>
-      {value > 0 ? "+" : value < 0 ? "−" : ""}
-      {formatCompact(Math.abs(value))}
+    <span className="dash-delta" data-dir={dir} {...(why ? explain(why) : {})}>
+      <CountUp value={`${value > 0 ? "+" : value < 0 ? "−" : ""}${formatCompact(Math.abs(value))}`} />
       {suffix ? ` ${suffix}` : ""}
     </span>
   );
@@ -205,43 +206,142 @@ export async function CreditsPill({ userId, lastVisitAt }: { userId: string; las
 }
 
 /* ---------------------------------------------------------------------------
+   0. The short version: what moved, in a few plain sentences
+--------------------------------------------------------------------------- */
+
+const loadWatch = cache((competitors: string) => getServices().dashboard.competitorWatch(competitors ? competitors.split("\n") : []));
+
+type Bit = string | { n: string; why?: Explanation; signal?: boolean; dir?: "up" | "down" } | { t: string };
+
+const quoted = (title: string) => {
+  const clean = title.replace(/#[\p{L}\p{N}_]+/gu, "").replace(/\s+/g, " ").trim() || title;
+  return clean.length > 54 ? `${clean.slice(0, 52).trimEnd()}…` : clean;
+};
+const signedCompact = (n: number) => `${n >= 0 ? "+" : "−"}${formatCompact(Math.abs(n))}`;
+
+/**
+ * Two to four sentences on what changed: your week, your latest upload against
+ * your usual, who's heating up in your niches, and which competitor grew most.
+ * The numbers in them can be hovered for how they were worked out.
+ */
+export async function DashboardStory({
+  userId,
+  ownChannel,
+  niches,
+  competitors,
+  lastVisitAt,
+}: {
+  userId: string;
+  ownChannel: string | null;
+  niches: string[];
+  competitors: string[];
+  lastVisitAt: string | null;
+}) {
+  const [mine, pulse, watch] = await Promise.all([
+    loadYourChannels(userId, ownChannel),
+    loadPulse(niches.join("\n"), lastVisitAt),
+    competitors.length ? loadWatch(competitors.join("\n")).catch(() => null) : Promise.resolve(null),
+  ]);
+  const sentences: Bit[][] = [];
+  const own = mine.own;
+
+  if (own) {
+    const { views7d, subs7d } = own.growth;
+    if (views7d !== null || subs7d !== null) {
+      const parts: Bit[] = ["This week your channel picked up "];
+      if (views7d !== null) parts.push({ n: `${signedCompact(views7d)} views`, why: explainGain("Views this week", views7d, "last 7 days"), dir: views7d > 0 ? "up" : undefined });
+      if (views7d !== null && subs7d !== null) parts.push(" and ");
+      if (subs7d !== null) parts.push({ n: `${signedCompact(subs7d)} subscribers`, why: explainGain("Subscribers this week", subs7d, "last 7 days"), dir: subs7d > 0 ? "up" : subs7d < 0 ? "down" : undefined });
+      parts.push(".");
+      sentences.push(parts);
+    }
+    const latest = own.recent[0];
+    const usual = own.recent.find((v) => v.channel_median_views !== null)?.channel_median_views ?? null;
+    const score = latest?.outlier_score === null || latest?.outlier_score === undefined ? null : Number(latest.outlier_score);
+    if (latest && score !== null) {
+      const why = explainScore(latest.view_count, usual === null ? null : Number(usual), score);
+      const n = { n: formatMultiplier(score), why, signal: score >= 1.5 };
+      if (score >= 1.5) sentences.push(["Your latest upload, ", { t: quoted(latest.title) }, ", is at ", n, " your usual views. Worth making another like it."]);
+      else if (score < 0.8) sentences.push(["Your latest upload, ", { t: quoted(latest.title) }, ", is behind your usual so far at ", n, "."]);
+      else sentences.push(["Your latest upload, ", { t: quoted(latest.title) }, ", is tracking about your usual at ", n, "."]);
+    }
+    const best = own.recent.slice(1).reduce<VideoFeedRow | null>((top, v) => (Number(v.outlier_score ?? 0) > Number(top?.outlier_score ?? 0) ? v : top), null);
+    if (best && Number(best.outlier_score) >= 2) {
+      sentences.push(["Your best recent one, ", { t: quoted(best.title) }, ", reached ", { n: formatMultiplier(Number(best.outlier_score)), why: explainScore(best.view_count, usual === null ? null : Number(usual), Number(best.outlier_score)), signal: true }, "."]);
+    }
+  }
+
+  const mover = pulse.movers[0];
+  const moverVph = mover ? Number(mover.live_vph ?? mover.recent_vph ?? 0) : 0;
+  if (mover && moverVph > 0) {
+    sentences.push([
+      pulse.scoped ? "In your niches, " : "Across Outlier, ",
+      { t: mover.title },
+      " is heating up fastest at ",
+      { n: `${formatCompact(Math.round(moverVph))} views an hour`, why: { title: "Views per hour", rows: [["Measured over", "the latest snapshots"]], result: ["Rate", `${formatCompact(Math.round(moverVph))}/h`], note: "How fast this channel's Shorts are gaining views right now, across all its recent uploads." } },
+      pulse.newSinceLastVisit > 0 ? `, and ${pulse.newSinceLastVisit} new Shorts started moving since your last visit.` : ".",
+    ]);
+  }
+
+  const rival = watch?.found.filter((c) => (c.growth.subs7d ?? 0) > 0).sort((a, b) => (b.growth.subs7d ?? 0) - (a.growth.subs7d ?? 0))[0];
+  if (rival) {
+    sentences.push(["Of your competitors, ", { t: rival.title }, " grew the most this week, ", { n: `${signedCompact(rival.growth.subs7d ?? 0)} subscribers`, why: explainGain("Subscribers this week", rival.growth.subs7d, "last 7 days"), dir: "up" }, "."]);
+  }
+
+  if (sentences.length === 0) return null;
+  return (
+    <section className="home-story home-span-12" aria-label="What changed">
+      <span className="home-story-kicker">
+        <span className="dash-live" aria-hidden="true" />
+        The short version
+      </span>
+      <p className="home-story-text">
+        {sentences.map((bits, si) => (
+          <span key={si} className="home-story-line" style={{ "--s": si } as CSSProperties}>
+            {bits.map((bit, bi) => {
+              if (typeof bit === "string") return <span key={bi}>{bit}</span>;
+              if ("t" in bit) return <em key={bi}>{bit.t}</em>;
+              return (
+                <strong key={bi} className="home-story-num" data-signal={bit.signal ? "" : undefined} data-dir={bit.dir} {...(bit.why ? explain(bit.why) : {})}>
+                  {bit.n}
+                </strong>
+              );
+            })}{" "}
+          </span>
+        ))}
+      </p>
+    </section>
+  );
+}
+
+export function DashboardStorySkeleton() {
+  return (
+    <div className="home-story home-story-skeleton home-span-12" aria-hidden="true">
+      <span className="sk sk-line" />
+      <span className="sk sk-row" />
+      <span className="sk sk-row" />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
    1. Your channel: profile card, uploads chart, key numbers
 --------------------------------------------------------------------------- */
 
 /** Drops a lone reading that jumps away from both neighbours in the same direction (a bad sync, not real growth). */
-function dropBlips(points: number[]): number[] {
-  return points.filter((v, i) => {
-    const prev = points[i - 1];
-    const next = points[i + 1];
+function dropBlips<T extends { value: number }>(points: T[]): T[] {
+  return points.filter(({ value: v }, i) => {
+    const prev = points[i - 1]?.value;
+    const next = points[i + 1]?.value;
     if (prev === undefined || next === undefined) return true;
     const off = (n: number) => Math.abs(v - n) / Math.max(n, 1);
     return !(off(prev) > 0.02 && off(next) > 0.02 && Math.sign(v - prev) === Math.sign(v - next));
   });
 }
 
-function Sparkline({ points: raw }: { points: number[] }) {
-  const points = dropBlips(raw);
-  if (points.length < 2) return <div className="home-spark home-spark-empty">Growth chart fills in after a few daily syncs.</div>;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = max - min || 1;
-  const xy = points.map((v, i) => [(i / (points.length - 1)) * 100, 92 - ((v - min) / span) * 80] as const);
-  const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
-  const [lastX, lastY] = xy[xy.length - 1]!;
-  return (
-    <div className="home-spark">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <path d={`${line} L100,100 L0,100 Z`} className="home-spark-area" />
-        <path d={line} className="home-spark-line" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <span className="home-spark-dot" style={{ left: `${lastX}%`, top: `${lastY}%` }} />
-    </div>
-  );
-}
-
 function ChannelCard({ own }: { own: ChannelSummary }) {
   const { channel, growth, history, alerts } = own;
-  const subs = history.map((h) => h.subs).filter((v): v is number => v !== null);
+  const subs = dropBlips(history.flatMap((h) => (h.subs === null ? [] : [{ day: h.day, value: h.subs }])));
   const lastUpload = own.recent[0]?.published_at ?? null;
   return (
     <section className="dash-panel home-channel home-span-4" style={{ "--i": 0 } as CSSProperties} aria-label="Your channel">
@@ -259,7 +359,7 @@ function ChannelCard({ own }: { own: ChannelSummary }) {
       <div className="home-big">
         <CountUp className="home-big-value" value={formatCompact(channel.subscriber_count)} />
         <span className="home-big-label">
-          subscribers <Delta value={growth.subs7d} suffix="this week" />
+          subscribers <Delta value={growth.subs7d} suffix="this week" why={explainGain("Subscribers this week", growth.subs7d, "last 7 days")} />
         </span>
       </div>
 
@@ -269,19 +369,19 @@ function ChannelCard({ own }: { own: ChannelSummary }) {
         <div>
           <dt>Views today</dt>
           <dd>
-            <Delta value={growth.views24h} />
+            <Delta value={growth.views24h} why={explainGain("Views today", growth.views24h, "last 24 hours")} />
           </dd>
         </div>
         <div>
           <dt>Views this week</dt>
           <dd>
-            <Delta value={growth.views7d} />
+            <Delta value={growth.views7d} why={explainGain("Views this week", growth.views7d, "last 7 days")} />
           </dd>
         </div>
         <div>
           <dt>Subs today</dt>
           <dd>
-            <Delta value={growth.subs24h} />
+            <Delta value={growth.subs24h} why={explainGain("Subscribers today", growth.subs24h, "last 24 hours")} />
           </dd>
         </div>
         <div>
@@ -372,16 +472,23 @@ function KeyNumbers({ own, channelMedian }: { own: ChannelSummary; channelMedian
   const rates = own.recent.map((v) => (v.engagement_rate === null ? null : Number(v.engagement_rate))).filter((v): v is number => v !== null);
   const engagement = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
 
-  const tiles: { label: string; value: string; note: string; tone: Tone }[] = [
-    { label: "Typical views", value: formatCompact(typical), note: "your median per upload", tone: "violet" },
+  const tiles: { label: string; value: string; note: string; tone: Tone; why?: Explanation }[] = [
+    { label: "Typical views", value: formatCompact(typical), note: "your median per upload", tone: "violet", why: explainTypical(typical, own.recent.length) },
     {
       label: "Best recent upload",
       value: best?.outlier_score ? formatMultiplier(Number(best.outlier_score)) : "—",
       note: best ? best.title : "no uploads yet",
       tone: "pink",
+      why: best ? explainScore(best.view_count, typical, best.outlier_score === null ? null : Number(best.outlier_score)) : undefined,
     },
-    { label: "Uploads · 30 days", value: uploads30 >= own.recent.length && own.recent.length > 0 ? `${uploads30}+` : String(uploads30), note: uploads30 >= 8 ? "steady schedule" : "more uploads, more chances", tone: "green" },
-    { label: "Engagement", value: formatPercent(engagement), note: "likes + comments per view", tone: "amber" },
+    {
+      label: "Uploads · 30 days",
+      value: uploads30 >= own.recent.length && own.recent.length > 0 ? `${uploads30}+` : String(uploads30),
+      note: uploads30 >= 8 ? "steady schedule" : "more uploads, more chances",
+      tone: "green",
+      why: { title: "Uploads in the last 30 days", note: "Channels that post 2 or more times a week give themselves more chances at a breakout. The + means there are more than we've stored." },
+    },
+    { label: "Engagement", value: formatPercent(engagement), note: "likes + comments per view", tone: "amber", why: explainEngagement(engagement) },
   ];
 
   return (
@@ -389,7 +496,9 @@ function KeyNumbers({ own, channelMedian }: { own: ChannelSummary; channelMedian
       {tiles.map((t, i) => (
         <div key={t.label} className="dash-stat home-tile" data-tone={t.tone} style={{ "--i": i + 2 } as CSSProperties}>
           <span className="dash-stat-label">{t.label}</span>
-          <CountUp className="dash-stat-value" value={t.value} />
+          <span className="dash-stat-value" {...(t.why ? explain(t.why) : {})}>
+            <CountUp value={t.value} />
+          </span>
           <span className="dash-stat-note" title={t.note}>
             {t.note}
           </span>
@@ -639,7 +748,7 @@ function VideoRow({ video }: { video: VideoFeedRow }) {
 }
 
 export async function CompetitorWatchSection({ userId, ownChannel, competitors }: { userId: string; ownChannel: string | null; competitors: string[] }) {
-  const [watch, mine] = await Promise.all([getServices().dashboard.competitorWatch(competitors), loadYourChannels(userId, ownChannel)]);
+  const [watch, mine] = await Promise.all([loadWatch(competitors.join("\n")), loadYourChannels(userId, ownChannel)]);
   const you = mine.own?.channel ?? null;
   const rows = [
     ...(you ? [{ id: you.id, title: you.title, href: `/channels/${you.youtube_channel_id}`, thumb: you.thumbnail_url, subs: you.subscriber_count ?? 0, week: mine.own?.growth.subs7d ?? null, you: true }] : []),
@@ -760,7 +869,7 @@ export async function SavedNichesSection({ saved }: { saved: SavedNiche[] }) {
               <Link href={`/research/niche-finder?topic=${encodeURIComponent(n.topic)}`} className="home-niche">
                 <span className="home-niche-name">{n.topic}</span>
                 <span className="home-niche-score" data-band={now >= 65 ? "high" : now >= 45 ? "mid" : "low"}>
-                  {now}
+                  <CountUp value={String(now)} />
                 </span>
                 <span className="home-niche-delta" data-dir={delta > 0 ? "up" : delta < 0 ? "down" : "flat"}>
                   {delta > 0 ? `▲ ${delta}` : delta < 0 ? `▼ ${-delta}` : "—"}

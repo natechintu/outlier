@@ -33,7 +33,11 @@ import "./tracked-channels.css";
 import "./channel-page.css";
 import "./connect-ai.css";
 import "./credits.css";
+import "./experience.css";
 import { PointerLight } from "@/components/pointer-light";
+import { CommandMenu } from "@/components/command-menu";
+import { ExplainLayer } from "@/components/explain-layer";
+import { PageTour } from "@/components/page-tour";
 import { writerOpenTo } from "@/lib/scripts/access";
 import { LANDING_HEADER } from "@/lib/landing-link";
 
@@ -173,6 +177,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           ) : null}
         </div>
         <PointerLight />
+        <ExplainLayer />
+        <CommandMenu isAdmin={current.isAdmin} freePlan={!current.isAdmin && subscription?.plan.priceCents === 0} writerOpen={writerOpenTo(subscription?.plan.id, current.isOwner)} />
+        {showChangelog || trialReminder ? null : <PageTour />}
         {current.isAdmin ? null : <SiteTracker signedIn />}
       </body>
     </html>

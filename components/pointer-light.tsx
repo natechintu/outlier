@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 /** Surfaces that catch the faint cursor light (styled in app/motion.css). */
-const LIT = ".video-card, .channel-card, .dash-panel, .card, .niche-idea-card, .sw-idea";
+const LIT = ".video-card, .channel-card, .dash-panel, .card, .niche-idea-card, .sw-idea, .dash-shortcut, .ca-tools li, .billing-plan, .billing-pack";
 
 /**
  * One listener for the whole app: marks the card under the pointer with
@@ -26,6 +26,9 @@ export function PointerLight() {
       const box = lit.getBoundingClientRect();
       lit.style.setProperty("--mx", `${Math.round(x - box.left)}px`);
       lit.style.setProperty("--my", `${Math.round(y - box.top)}px`);
+      // Where the pointer is across the card, 0 to 1 each way: the tilt leans toward it.
+      lit.style.setProperty("--px", ((x - box.left) / box.width).toFixed(3));
+      lit.style.setProperty("--py", ((y - box.top) / box.height).toFixed(3));
     };
 
     const onMove = (event: PointerEvent) => {
@@ -34,6 +37,9 @@ export function PointerLight() {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>(LIT) : null;
       if (target !== lit) {
         lit?.removeAttribute("data-lit");
+        // Let the card it just left level out again.
+        lit?.style.removeProperty("--px");
+        lit?.style.removeProperty("--py");
         lit = target;
         lit?.setAttribute("data-lit", "");
       }
@@ -42,6 +48,8 @@ export function PointerLight() {
 
     const onLeave = () => {
       lit?.removeAttribute("data-lit");
+      lit?.style.removeProperty("--px");
+      lit?.style.removeProperty("--py");
       lit = null;
     };
 

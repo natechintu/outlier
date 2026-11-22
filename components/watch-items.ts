@@ -13,4 +13,6 @@ export const watchItems = (videos: readonly VideoFeedRow[]): WatchItem[] =>
     views: v.view_count,
     perDay: v.views_per_day,
     published: v.published_at,
+    thumb: v.thumbnail_url,
+    typical: v.channel_median_views,
   }));

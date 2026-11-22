@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { ANGLES, HOOK_TYPES, VIDEO_STYLES, termDescription, termLabel } from "@/lib/breakdowns/taxonomy";
 import { formatCompact, formatMultiplier, timeAgo } from "@/lib/format";
+import { explain, explainPerDay, explainScore } from "./explain";
 import type { VideoBreakdownRow, VideoFeedRow } from "@/types/database";
 
 export function VideoCard({ video, showChannel = true, breakdown }: { video: VideoFeedRow; showChannel?: boolean; breakdown?: VideoBreakdownRow | null }) {
@@ -12,7 +13,7 @@ export function VideoCard({ video, showChannel = true, breakdown }: { video: Vid
       <a className="video-thumb" href={`https://www.youtube.com/watch?v=${video.youtube_video_id}`} target="_blank" rel="noreferrer" aria-label={`Watch ${video.title} on YouTube`}>
         {video.thumbnail_url ? <img className="thumb" src={video.thumbnail_url} alt="" loading="lazy" /> : null}
         {video.outlier_score !== null ? (
-          <span className="video-thumb-score" title="Views compared to the channel's typical video">
+          <span className="video-thumb-score" {...explain(explainScore(video.view_count, video.channel_median_views, video.outlier_score), false)}>
             {formatMultiplier(video.outlier_score)}
           </span>
         ) : null}
@@ -31,10 +32,10 @@ export function VideoCard({ video, showChannel = true, breakdown }: { video: Vid
         </div>
       ) : null}
       <div className="video-stats">
-        <span title="Total views">
+        <span>
           <strong>{formatCompact(video.view_count)}</strong> views
         </span>
-        <span title="Average views per day since upload">
+        <span {...explain(explainPerDay(video.view_count, video.published_at, video.views_per_day))}>
           <strong>{formatCompact(video.views_per_day)}</strong>/day
         </span>
         <span className="video-stats-age">{timeAgo(video.published_at)}</span>

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { OPEN_COMMAND_MENU } from "./command-menu";
 import { ChevronDownIcon, LockIcon, SearchIcon, ZapIcon } from "./icons";
 import { ACCOUNT, ADMIN, MAIN, isActive, isGroup, type NavItem } from "./nav-items";
 
@@ -40,9 +41,6 @@ export function SidebarNav({
   credits?: SidebarCredits;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
   const main = isAdmin ? [...MAIN, ADMIN] : MAIN;
   const groups = main.filter(isGroup);
   // One group open at a time, so the menu always fits the window: the one holding
@@ -57,29 +55,15 @@ export function SidebarNav({
   }
   const toggle = (id: string) => setOpen(open === id ? null : id);
 
-  const needle = query.trim().toLowerCase();
-  const everything = [...main.flatMap((entry) => (isGroup(entry) ? entry.items : [entry])), ...ACCOUNT];
-  const matches = needle ? everything.filter((item) => item.label.toLowerCase().includes(needle)) : [];
-
-  // Ctrl+K / Cmd+K jumps to the search box from anywhere.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   const link = (item: NavItem, extra?: { value?: string; level?: string }) => {
     const active = isActive(pathname, item.href);
     const Icon = item.icon;
     // Locked items say so in their own colour: this is about access, not novelty.
     const { locked, proLocked, badge } = navAccess(item, freePlan, writerOpen);
     return (
-      <Link key={item.href} href={item.href} className="nav-link" onClick={() => setQuery("")} aria-current={active ? "page" : undefined}>
+      <Link key={item.href} href={item.href} className="nav-link" aria-current={active ? "page" : undefined}>
+        {/* The current page's tile: one element that glides from page to page as you move around (app/experience.css). */}
+        {active ? <span className="nav-ink" aria-hidden="true" /> : null}
         <span className="nav-icon">
           <Icon size={17} />
         </span>
@@ -103,36 +87,14 @@ export function SidebarNav({
 
   return (
     <nav className="sidebar-nav" aria-label="Main">
-      <label className="sidebar-search">
+      {/* Opens the command menu (components/command-menu.tsx), which also answers Ctrl+K anywhere. */}
+      <button type="button" className="sidebar-search sidebar-search-button" onClick={() => window.dispatchEvent(new Event(OPEN_COMMAND_MENU))}>
         <SearchIcon size={15} />
-        <input
-          ref={searchRef}
-          type="search"
-          value={query}
-          placeholder="Search"
-          aria-label="Search pages"
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            const first = matches[0];
-            if (event.key === "Enter" && first) {
-              router.push(first.href);
-              setQuery("");
-              event.currentTarget.blur();
-            } else if (event.key === "Escape") {
-              setQuery("");
-              event.currentTarget.blur();
-            }
-          }}
-        />
+        <span>Search or jump to…</span>
         <kbd>Ctrl K</kbd>
-      </label>
+      </button>
 
-      {needle ? (
-        <div className="nav-section">
-          {matches.length === 0 ? <p className="sidebar-search-empty">No pages match</p> : matches.map((item) => link(item))}
-        </div>
-      ) : (
-        <>
+      <>
           <div className="nav-section">
             {main.map((entry) => {
               if (!isGroup(entry)) return link(entry);
@@ -165,8 +127,7 @@ export function SidebarNav({
             {freePlan ? link({ href: "/billing#plans", label: "Upgrade plan", icon: ZapIcon, badge: "Pro" }) : null}
             {ACCOUNT.map((item) => (item.href === "/billing" && credit ? link(item, { value: credit.text, level: credit.level }) : freePlan && item.href === "/billing" ? null : link(item)))}
           </div>
-        </>
-      )}
+      </>
     </nav>
   );
 }

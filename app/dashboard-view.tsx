@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, ViewTransition, type ReactNode } from "react";
 import { greetingName } from "@/lib/analytics/dashboard";
 import type { CurrentUser } from "@/lib/auth/session";
 import { timeAgo } from "@/lib/format";
@@ -8,6 +8,8 @@ import { getServices } from "@/lib/services";
 import {
   CompetitorWatchSection,
   CreditsPill,
+  DashboardStory,
+  DashboardStorySkeleton,
   HeatingUpSection,
   NichePulseSection,
   PanelSkeleton,
@@ -18,6 +20,26 @@ import {
   YourChannelSection,
   YourChannelSkeleton,
 } from "./dashboard/sections";
+
+/**
+ * A section that streams in: its skeleton slips away and the real thing rises
+ * into its place (app/experience.css), instead of one swapping for the other.
+ */
+function Reveal({ fallback, children }: { fallback: ReactNode; children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <ViewTransition exit="sk-out" default="none">
+          {fallback}
+        </ViewTransition>
+      }
+    >
+      <ViewTransition enter="sk-in" default="none">
+        {children}
+      </ViewTransition>
+    </Suspense>
+  );
+}
 
 /** Signed-in home: the day's numbers for your channel and niches. Callers must check access first. Uses stored data only (no YouTube quota). */
 export async function DashboardView({ current }: { current: CurrentUser }) {
@@ -36,9 +58,9 @@ export async function DashboardView({ current }: { current: CurrentUser }) {
           <p>{lastVisitAt ? `Here's what moved since you were last here ${timeAgo(lastVisitAt)}.` : "Here's how your channel and your niches are doing."}</p>
         </div>
         <div className="home-hero-side">
-          <Suspense fallback={<span className="home-credits sk-block" aria-hidden="true" />}>
+          <Reveal fallback={<span className="home-credits sk-block" aria-hidden="true" />}>
             <CreditsPill userId={userId} lastVisitAt={lastVisitAt} />
-          </Suspense>
+          </Reveal>
           <Link href="/settings/preferences" className="button-ghost button-small">
             Tune your niches
           </Link>
@@ -46,11 +68,21 @@ export async function DashboardView({ current }: { current: CurrentUser }) {
       </header>
 
       <div className="home-grid">
-        <Suspense fallback={<YourChannelSkeleton />}>
-          <YourChannelSection userId={userId} ownChannel={ownChannel} />
-        </Suspense>
+        <Reveal fallback={<DashboardStorySkeleton />}>
+          <DashboardStory
+            userId={userId}
+            ownChannel={ownChannel}
+            niches={niches}
+            competitors={preferences?.competitors ?? []}
+            lastVisitAt={lastVisitAt}
+          />
+        </Reveal>
 
-        <Suspense
+        <Reveal fallback={<YourChannelSkeleton />}>
+          <YourChannelSection userId={userId} ownChannel={ownChannel} />
+        </Reveal>
+
+        <Reveal
           fallback={
             <>
               <PanelSkeleton className="home-span-8" rows={5} />
@@ -59,25 +91,25 @@ export async function DashboardView({ current }: { current: CurrentUser }) {
           }
         >
           <NichePulseSection niches={niches} lastVisitAt={lastVisitAt} />
-        </Suspense>
+        </Reveal>
 
-        <Suspense fallback={<PanelSkeleton className="home-span-7" rows={5} />}>
+        <Reveal fallback={<PanelSkeleton className="home-span-7" rows={5} />}>
           <CompetitorWatchSection userId={userId} ownChannel={ownChannel} competitors={preferences?.competitors ?? []} />
-        </Suspense>
-        <Suspense fallback={<PanelSkeleton className="home-span-5" rows={5} />}>
+        </Reveal>
+        <Reveal fallback={<PanelSkeleton className="home-span-5" rows={5} />}>
           <HeatingUpSection niches={niches} lastVisitAt={lastVisitAt} />
-        </Suspense>
+        </Reveal>
 
-        <Suspense fallback={null}>
+        <Reveal fallback={null}>
           <SavedNichesSection saved={readSavedNiches(current.user.user_metadata)} />
-        </Suspense>
+        </Reveal>
 
-        <Suspense fallback={<PanelSkeleton className="home-span-4" rows={4} />}>
+        <Reveal fallback={<PanelSkeleton className="home-span-4" rows={4} />}>
           <TrackedSection userId={userId} ownChannel={ownChannel} />
-        </Suspense>
-        <Suspense fallback={<PanelSkeleton className="home-span-4" rows={4} />}>
+        </Reveal>
+        <Reveal fallback={<PanelSkeleton className="home-span-4" rows={4} />}>
           <RecentActivitySection userId={userId} lastVisitAt={lastVisitAt} />
-        </Suspense>
+        </Reveal>
         <ResearchShortcuts isOwner={current.isOwner} />
       </div>
     </div>

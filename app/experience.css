@@ -1279,3 +1279,23 @@ a [data-xp],
     animation: none !important;
   }
 }
+
+/* A panel that failed to load (components/section-boundary.tsx). */
+.app .section-failed {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-height: 120px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.app .section-failed strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.app .section-failed p {
+  margin: 0;
+}

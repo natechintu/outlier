@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense, ViewTransition, type ReactNode } from "react";
+import { SectionBoundary } from "@/components/section-boundary";
 import { greetingName } from "@/lib/analytics/dashboard";
 import type { CurrentUser } from "@/lib/auth/session";
 import { timeAgo } from "@/lib/format";
@@ -25,8 +26,9 @@ import {
  * A section that streams in: its skeleton slips away and the real thing rises
  * into its place (app/experience.css), instead of one swapping for the other.
  */
-function Reveal({ fallback, children }: { fallback: ReactNode; children: ReactNode }) {
+function Reveal({ fallback, children, span = "home-span-12" }: { fallback: ReactNode; children: ReactNode; span?: string }) {
   return (
+    <SectionBoundary className={span}>
     <Suspense
       fallback={
         <ViewTransition exit="sk-out" default="none">
@@ -38,6 +40,7 @@ function Reveal({ fallback, children }: { fallback: ReactNode; children: ReactNo
         {children}
       </ViewTransition>
     </Suspense>
+    </SectionBoundary>
   );
 }
 
@@ -58,7 +61,7 @@ export async function DashboardView({ current }: { current: CurrentUser }) {
           <p>{lastVisitAt ? `Here's what moved since you were last here ${timeAgo(lastVisitAt)}.` : "Here's how your channel and your niches are doing."}</p>
         </div>
         <div className="home-hero-side">
-          <Reveal fallback={<span className="home-credits sk-block" aria-hidden="true" />}>
+          <Reveal fallback={<span className="home-credits sk-block" aria-hidden="true" />} span="home-credits">
             <CreditsPill userId={userId} lastVisitAt={lastVisitAt} />
           </Reveal>
           <Link href="/settings/preferences" className="button-ghost button-small">
@@ -93,10 +96,10 @@ export async function DashboardView({ current }: { current: CurrentUser }) {
           <NichePulseSection niches={niches} lastVisitAt={lastVisitAt} />
         </Reveal>
 
-        <Reveal fallback={<PanelSkeleton className="home-span-7" rows={5} />}>
+        <Reveal fallback={<PanelSkeleton className="home-span-7" rows={5} />} span="home-span-7">
           <CompetitorWatchSection userId={userId} ownChannel={ownChannel} competitors={preferences?.competitors ?? []} />
         </Reveal>
-        <Reveal fallback={<PanelSkeleton className="home-span-5" rows={5} />}>
+        <Reveal fallback={<PanelSkeleton className="home-span-5" rows={5} />} span="home-span-5">
           <HeatingUpSection niches={niches} lastVisitAt={lastVisitAt} />
         </Reveal>
 
@@ -104,10 +107,10 @@ export async function DashboardView({ current }: { current: CurrentUser }) {
           <SavedNichesSection saved={readSavedNiches(current.user.user_metadata)} />
         </Reveal>
 
-        <Reveal fallback={<PanelSkeleton className="home-span-4" rows={4} />}>
+        <Reveal fallback={<PanelSkeleton className="home-span-4" rows={4} />} span="home-span-4">
           <TrackedSection userId={userId} ownChannel={ownChannel} />
         </Reveal>
-        <Reveal fallback={<PanelSkeleton className="home-span-4" rows={4} />}>
+        <Reveal fallback={<PanelSkeleton className="home-span-4" rows={4} />} span="home-span-4">
           <RecentActivitySection userId={userId} lastVisitAt={lastVisitAt} />
         </Reveal>
         <ResearchShortcuts isOwner={current.isOwner} />

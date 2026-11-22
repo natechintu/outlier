@@ -239,7 +239,8 @@ export async function DashboardStory({
 }) {
   const [mine, pulse, watch] = await Promise.all([
     loadYourChannels(userId, ownChannel),
-    loadPulse(niches.join("\n"), lastVisitAt),
+    // The summary is a bonus: a slow niche query leaves out that sentence, not the whole summary.
+    loadPulse(niches.join("\n"), lastVisitAt).catch(() => null),
     competitors.length ? loadWatch(competitors.join("\n")).catch(() => null) : Promise.resolve(null),
   ]);
   const sentences: Bit[][] = [];
@@ -271,15 +272,15 @@ export async function DashboardStory({
     }
   }
 
-  const mover = pulse.movers[0];
+  const mover = pulse?.movers[0];
   const moverVph = mover ? Number(mover.live_vph ?? mover.recent_vph ?? 0) : 0;
   if (mover && moverVph > 0) {
     sentences.push([
-      pulse.scoped ? "In your niches, " : "Across Outlier, ",
+      pulse?.scoped ? "In your niches, " : "Across Outlier, ",
       { t: mover.title },
       " is heating up fastest at ",
       { n: `${formatCompact(Math.round(moverVph))} views an hour`, why: { title: "Views per hour", rows: [["Measured over", "the latest snapshots"]], result: ["Rate", `${formatCompact(Math.round(moverVph))}/h`], note: "How fast this channel's Shorts are gaining views right now, across all its recent uploads." } },
-      pulse.newSinceLastVisit > 0 ? `, and ${pulse.newSinceLastVisit} new Shorts started moving since your last visit.` : ".",
+      pulse && pulse.newSinceLastVisit > 0 ? `, and ${pulse.newSinceLastVisit} new Shorts started moving since your last visit.` : ".",
     ]);
   }
 

@@ -12,6 +12,15 @@ export class PreferencesRepository {
     );
   }
 
+  /** Each account's own channel (the handle or link they gave), for the accounts that added one. */
+  async ownChannels(): Promise<{ user_id: string; channel: string }[]> {
+    const rows = unwrap(
+      await this.db.from("user_preferences").select("user_id, channel").not("channel", "is", null).limit(5000),
+      "user_preferences.ownChannels",
+    );
+    return rows.flatMap((r) => (r.channel ? [{ user_id: r.user_id, channel: r.channel }] : []));
+  }
+
   async upsert(row: TablesInsert<"user_preferences">): Promise<UserPreferencesRow> {
     return unwrap(
       await this.db.from("user_preferences").upsert(row, { onConflict: "user_id" }).select("*").single(),

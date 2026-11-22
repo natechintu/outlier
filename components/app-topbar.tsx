@@ -1,5 +1,6 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- YouTube avatars are already CDN-optimized */
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -17,6 +18,8 @@ import { pageFor } from "./nav-items";
  */
 export function AppTopbar({
   email,
+  name,
+  avatar,
   isAdmin,
   changelogVersion,
   unread,
@@ -24,6 +27,9 @@ export function AppTopbar({
   signOut,
 }: {
   email: string;
+  /** The account's channel name (or a name from the email when it has none). */
+  name: string;
+  avatar: string | null;
   isAdmin: boolean;
   changelogVersion: string;
   /** The account hasn't seen this changelog yet. */
@@ -62,7 +68,7 @@ export function AppTopbar({
       <PasteBar metered={metered} />
       <div className="topbar-tools">
         <UpdatesBell version={changelogVersion} unreadOnAccount={unread} />
-        <AvatarMenu email={email} signOut={signOut} />
+        <AvatarMenu email={email} name={name} avatar={avatar} signOut={signOut} />
       </div>
     </header>
   );
@@ -222,19 +228,19 @@ function UpdatesBell({ version, unreadOnAccount }: { version: string; unreadOnAc
 }
 
 /** Your initial on a tile; it opens the account pages and sign out. */
-function AvatarMenu({ email, signOut }: { email: string; signOut: () => Promise<void> }) {
+function AvatarMenu({ email, name, avatar, signOut }: { email: string; name: string; avatar: string | null; signOut: () => Promise<void> }) {
   const { open, setOpen, ref } = usePopover();
   const pathname = usePathname();
 
   return (
     <div className="topbar-pop-anchor" ref={ref}>
-      <button type="button" className="topbar-avatar" aria-label="Account" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {email.slice(0, 1).toUpperCase()}
+      <button type="button" className="topbar-avatar" aria-label="Account" aria-expanded={open} onClick={() => setOpen(!open)} data-photo={avatar ? "" : undefined}>
+        {avatar ? <img src={avatar} alt="" /> : name.slice(0, 1).toUpperCase()}
       </button>
       {open ? (
         <div className="topbar-pop topbar-account" role="menu">
           <div className="topbar-pop-head topbar-account-head">
-            <strong>{email.split("@")[0]}</strong>
+            <strong>{name}</strong>
             <span title={email}>{email}</span>
           </div>
           {ACCOUNT_LINKS.map(({ href, label, icon: Icon }) => (

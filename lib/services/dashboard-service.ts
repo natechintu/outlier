@@ -63,7 +63,7 @@ export interface CompetitorWatch {
   topPerformers: VideoFeedRow[];
 }
 
-function splitIdentifiers(values: readonly string[]): { ids: string[]; handles: string[]; unparsable: string[] } {
+export function splitIdentifiers(values: readonly string[]): { ids: string[]; handles: string[]; unparsable: string[] } {
   const ids: string[] = [];
   const handles: string[] = [];
   const unparsable: string[] = [];
@@ -80,7 +80,7 @@ function splitIdentifiers(values: readonly string[]): { ids: string[]; handles: 
   return { ids, handles, unparsable };
 }
 
-const matches = (channel: ChannelRow, identifier: string) => {
+export const matches = (channel: ChannelRow, identifier: string) => {
   try {
     const parsed = parseChannelIdentifier(identifier);
     return parsed.type === "id" ? channel.youtube_channel_id === parsed.value : channel.handle?.toLowerCase() === parsed.value.toLowerCase();

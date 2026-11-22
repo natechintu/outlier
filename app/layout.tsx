@@ -22,6 +22,7 @@ import { shouldShowChangelog } from "@/lib/changelog";
 import { currentChangelogVersion } from "@/lib/changelog-version";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getServices } from "@/lib/services";
+import { accountIdentity } from "@/lib/account/identity";
 import { signOut } from "./login/actions";
 import "./globals.css";
 import "./motion.css";
@@ -38,6 +39,7 @@ import { PointerLight } from "@/components/pointer-light";
 import { CommandMenu } from "@/components/command-menu";
 import { ExplainLayer } from "@/components/explain-layer";
 import { PageTour } from "@/components/page-tour";
+import { RevealObserver } from "@/components/reveal-observer";
 import { writerOpenTo } from "@/lib/scripts/access";
 import { LANDING_HEADER } from "@/lib/landing-link";
 
@@ -109,11 +111,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     );
   }
 
-  const [credits, subscription, changelogVersion] = await Promise.all([
+  const [credits, subscription, changelogVersion, identity] = await Promise.all([
     getServices().credits.status(current.user.id),
     // A plan lookup that fails shouldn't take the sidebar down; the chip just doesn't show.
     current.isOwner ? null : getServices().subscriptions.stateFor(current.user.id).catch(() => null),
     currentChangelogVersion(),
+    accountIdentity(current.user.id, current.email, (current.user.user_metadata?.full_name as string | undefined) ?? null),
   ]);
   // One popup at a time: the changelog goes first, the credits prompt can wait a page.
   const showChangelog = current.onboardingCompleted && shouldShowChangelog(current.user, changelogVersion);
@@ -136,13 +139,15 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               credits={{ remaining: credits.remaining, limit: credits.limit }}
             />
             <div className="sidebar-foot">
-              <AccountMenu email={current.email} signOut={signOut} />
+              <AccountMenu email={current.email} name={identity.name} avatar={identity.avatar} signOut={signOut} />
             </div>
             </div>
           </aside>
           <div className="app-column">
           <AppTopbar
             email={current.email}
+            name={identity.name}
+            avatar={identity.avatar}
             isAdmin={current.isAdmin}
             changelogVersion={changelogVersion}
             unread={shouldShowChangelog(current.user, changelogVersion)}
@@ -163,6 +168,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </div>
           <MobileTabBar
             email={current.email}
+            name={identity.name}
+            avatar={identity.avatar}
             plan={plan}
             isAdmin={current.isAdmin}
             writerOpen={writerOpenTo(subscription?.plan.id, current.isOwner)}
@@ -177,6 +184,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           ) : null}
         </div>
         <PointerLight />
+        <RevealObserver />
         <ExplainLayer />
         <CommandMenu isAdmin={current.isAdmin} freePlan={!current.isAdmin && subscription?.plan.priceCents === 0} writerOpen={writerOpenTo(subscription?.plan.id, current.isOwner)} />
         {showChangelog || trialReminder ? null : <PageTour />}

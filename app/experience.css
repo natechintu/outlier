@@ -1299,3 +1299,261 @@ a [data-xp],
 .app .section-failed p {
   margin: 0;
 }
+
+/* ===========================================================================
+   Luxury pass: slower, softer, more considered motion everywhere.
+=========================================================================== */
+
+/* ---------------------------------------------------------------------------
+   Scroll reveals (components/reveal-observer.tsx): blocks below the fold wait
+   low, soft and faded, then rise into place in a short cascade.
+--------------------------------------------------------------------------- */
+.app [data-reveal="out"] {
+  opacity: 0;
+  transform: translateY(34px) scale(0.975);
+  filter: blur(10px);
+  animation: none !important;
+}
+
+.app [data-reveal="out"] :is(.thumb, .short-thumb img, .dash-short-thumb img) {
+  animation: none;
+}
+
+.app [data-reveal="in"] {
+  transition:
+    opacity 900ms var(--ease-out-quart),
+    transform 1200ms var(--ease-out-expo),
+    filter 900ms var(--ease-out-quart) !important;
+  transition-delay: calc(var(--rv, 0) * 70ms) !important;
+  animation: none !important;
+}
+
+/* Thumbnails settle from a slow push-in as their card arrives. */
+.app .video-card > a:first-child .thumb {
+  animation: xp-settle 1.6s var(--ease-out-expo) calc(120ms + var(--n, 0) * 38ms) backwards;
+}
+
+.app [data-reveal="in"] :is(.thumb, .short-thumb img, .dash-short-thumb img) {
+  animation: xp-settle 1.6s var(--ease-out-expo) calc(var(--rv, 0) * 70ms + 80ms) backwards;
+}
+
+@keyframes xp-settle {
+  from {
+    transform: scale(1.16);
+    filter: blur(6px);
+    opacity: 0.4;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Depth: inside a card the cursor leans on, the picture drifts the other way
+   and the score chip floats a little above it.
+--------------------------------------------------------------------------- */
+@media (hover: hover) and (pointer: fine) {
+  .app .video-card[data-lit] > a:first-child .thumb {
+    transform: scale(1.08) translate(calc((var(--px, 0.5) - 0.5) * -10px), calc((var(--py, 0.5) - 0.5) * -8px));
+  }
+
+  .app .video-card[data-lit] .video-thumb-score {
+    translate: calc((var(--px, 0.5) - 0.5) * 6px) calc((var(--py, 0.5) - 0.5) * 5px);
+    transition: translate 600ms var(--ease-out-expo);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Magnetic buttons (components/pointer-light.tsx sets --mgx/--mgy).
+--------------------------------------------------------------------------- */
+.app :is(button[type="submit"]:not(.icon-button), .button-brand, .vv-watch-yt),
+.sw-tour-next {
+  translate: var(--mgx, 0px) var(--mgy, 0px);
+  transition:
+    translate 420ms var(--ease-out-expo),
+    transform 180ms var(--ease-out-quart),
+    background-color 220ms var(--ease-out-quart),
+    border-color 220ms var(--ease-out-quart),
+    color 220ms var(--ease-out-quart),
+    opacity 220ms var(--ease-out-quart);
+}
+
+/* ---------------------------------------------------------------------------
+   Popups open over a softly blurred page.
+--------------------------------------------------------------------------- */
+.cmd-menu::backdrop,
+.vv-watch::backdrop {
+  backdrop-filter: blur(10px) saturate(0.85);
+  -webkit-backdrop-filter: blur(10px) saturate(0.85);
+}
+
+/* ---------------------------------------------------------------------------
+   Page titles: rise out of a line while the letters draw together.
+--------------------------------------------------------------------------- */
+@keyframes xp-title {
+  from {
+    transform: translateY(100%);
+    clip-path: inset(0 0 100% 0);
+    letter-spacing: 0.025em;
+    filter: blur(6px);
+  }
+  55% {
+    filter: none;
+  }
+  to {
+    transform: none;
+    clip-path: inset(-20% -5% -20% -5%);
+  }
+}
+
+.app .main :is(.dash-hero-text, .page-header, .intel-title) h1 {
+  animation-duration: 1100ms;
+}
+
+/* ---------------------------------------------------------------------------
+   Page changes: a touch more cinematic.
+--------------------------------------------------------------------------- */
+@keyframes xp-page-out {
+  to {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.975);
+    filter: blur(10px);
+  }
+}
+
+@keyframes xp-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.995);
+    filter: blur(4px);
+  }
+}
+
+::view-transition-old(.page-exit) {
+  animation-duration: 240ms;
+}
+
+::view-transition-new(.page-enter) {
+  animation-duration: 480ms;
+  animation-delay: 110ms;
+}
+
+/* ---------------------------------------------------------------------------
+   Dashboard rows: a violet hairline grows in at the left edge under the cursor.
+--------------------------------------------------------------------------- */
+.app a.dash-row {
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-position: 0 50%;
+  background-repeat: no-repeat;
+  background-size: 2px 0%;
+  transition:
+    background-size 420ms var(--ease-out-expo),
+    background-color 180ms var(--ease-out-quart);
+}
+
+.app a.dash-row:hover {
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-position: 0 50%;
+  background-repeat: no-repeat;
+  background-size: 2px 56%;
+}
+
+/* ---------------------------------------------------------------------------
+   Menu: icons answer the cursor with a small spring; a group's pages arrive
+   one after another when it opens.
+--------------------------------------------------------------------------- */
+.app .nav-link .nav-icon svg {
+  transition: transform 520ms var(--ease-spring);
+}
+
+.app .nav-link:hover .nav-icon svg {
+  transform: scale(1.14) rotate(-6deg);
+}
+
+.app .nav-group[data-open] .nav-sub .nav-link {
+  animation: xp-nav-in 520ms var(--ease-out-expo) backwards;
+}
+
+.app .nav-group[data-open] .nav-sub .nav-link:nth-child(2) {
+  animation-delay: 45ms;
+}
+
+.app .nav-group[data-open] .nav-sub .nav-link:nth-child(3) {
+  animation-delay: 90ms;
+}
+
+.app .nav-group[data-open] .nav-sub .nav-link:nth-child(n + 4) {
+  animation-delay: 135ms;
+}
+
+@keyframes xp-nav-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Your channel's picture where your initial used to be.
+--------------------------------------------------------------------------- */
+.app :is(.account-avatar, .topbar-avatar, .mm-avatar)[data-photo] {
+  overflow: hidden;
+  padding: 0;
+  background: #141414;
+}
+
+.app :is(.account-avatar, .topbar-avatar, .mm-avatar)[data-photo] img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  animation: m-pop 620ms var(--ease-spring) backwards;
+}
+
+/* Admin Accounts: the person's channel above their email. */
+.app .acct-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.app .acct-avatar {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #141414;
+}
+
+.app .acct-who > span {
+  display: grid;
+  min-width: 0;
+}
+
+.app .acct-email {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .app .video-card > a:first-child .thumb,
+  .app [data-reveal="in"] :is(.thumb, .short-thumb img, .dash-short-thumb img),
+  .app .nav-group[data-open] .nav-sub .nav-link,
+  .app :is(.account-avatar, .topbar-avatar, .mm-avatar)[data-photo] img {
+    animation: none !important;
+  }
+
+  .app .nav-link:hover .nav-icon svg {
+    transform: none;
+  }
+
+  .app :is(button[type="submit"]:not(.icon-button), .button-brand, .vv-watch-yt),
+  .sw-tour-next {
+    translate: none;
+  }
+}

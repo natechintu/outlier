@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element -- YouTube avatars are already CDN-optimized */
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BulkPanel, type BulkOption } from "@/components/bulk-panel";
@@ -15,6 +16,7 @@ import { CHANGELOG_REPUBLISH_EVENT } from "@/lib/changelog-version";
 import { AdjustCreditsForm, CreateAccountForm, EditAccountForm, NewSignInLinkForm, PlanForm, RepublishChangelogForm, ResendSignupForm, TrialForm } from "./account-forms";
 import { getAdminDatabase } from "@/lib/database";
 import { moderateAccounts } from "./actions";
+import { channelIdentities } from "@/lib/account/identity";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Accounts · Outlier" };
@@ -97,6 +99,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
     visible.map((r) => (r.role === "owner" ? null : services.subscriptions.stateFor(r.id).catch(() => null))),
   );
   const emailById = new Map(users.map((u) => [u.id, u.email]));
+  const channels = await channelIdentities().catch(() => new Map<string, { name: string; avatar: string | null; handle: string | null }>());
   const lastSignIn = await lastSignInById();
 
   return (
@@ -178,7 +181,17 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
                           {protectedRow ? null : <input type="checkbox" name="ids" value={row.id} form="accounts-bulk" aria-label={`Select ${row.email}`} />}
                         </td>
                         <td>
-                          <strong>{row.email}</strong>
+                          {channels.get(row.id) ? (
+                            <div className="acct-who">
+                              {channels.get(row.id)!.avatar ? <img src={channels.get(row.id)!.avatar!} alt="" className="acct-avatar" /> : null}
+                              <span>
+                                <strong>{channels.get(row.id)!.name}</strong>
+                                <span className="acct-email">{row.email}</span>
+                              </span>
+                            </div>
+                          ) : (
+                            <strong>{row.email}</strong>
+                          )}
                           <div className="stat-note">
                             <span className={`badge role-${row.role}`}>{ROLE_LABEL[row.role]}</span> · joined {timeAgo(row.created_at)}
                             {lastSignIn.has(row.id) ? (lastSignIn.get(row.id) ? ` · last in ${timeAgo(lastSignIn.get(row.id)!)}` : null) : null}

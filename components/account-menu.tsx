@@ -1,5 +1,6 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- YouTube avatars are already CDN-optimized */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -14,7 +15,8 @@ export const ACCOUNT_LINKS = [
 ];
 
 /** The account row at the bottom of the sidebar; the dots open account pages and sign out. */
-export function AccountMenu({ email, signOut }: { email: string; signOut: () => Promise<void> }) {
+/** `name` and `avatar` are the account's channel when it has one (lib/account/identity.ts). */
+export function AccountMenu({ email, name, avatar, signOut }: { email: string; name: string; avatar: string | null; signOut: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
@@ -43,11 +45,11 @@ export function AccountMenu({ email, signOut }: { email: string; signOut: () => 
 
   return (
     <div className="sidebar-account" ref={ref}>
-      <span className="account-avatar" aria-hidden="true">
-        {email.slice(0, 1).toUpperCase()}
+      <span className="account-avatar" aria-hidden="true" data-photo={avatar ? "" : undefined}>
+        {avatar ? <img src={avatar} alt="" /> : name.slice(0, 1).toUpperCase()}
       </span>
       <span className="account-text">
-        <span className="account-name">{email.split("@")[0]}</span>
+        <span className="account-name">{name}</span>
         <span className="account-email" title={email}>
           {email}
         </span>

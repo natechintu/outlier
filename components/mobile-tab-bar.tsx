@@ -1,5 +1,6 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- YouTube avatars are already CDN-optimized */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentType } from "react";
@@ -20,6 +21,9 @@ const PLAN_NAME: Record<SidebarPlan, string> = { owner: "Owner", free: "Free pla
 
 export interface MobileTabBarProps {
   email: string;
+  /** The account's channel name (or a name from the email when it has none). */
+  name: string;
+  avatar: string | null;
   plan?: SidebarPlan;
   isAdmin: boolean;
   writerOpen: boolean;
@@ -89,7 +93,7 @@ export function MobileTabBar(props: MobileTabBarProps) {
   );
 }
 
-function MobileMenu({ email, plan, isAdmin, writerOpen, freePlan, credits, signOut, open, close }: MobileTabBarProps & { open: boolean; close: () => void }) {
+function MobileMenu({ email, name, avatar, plan, isAdmin, writerOpen, freePlan, credits, signOut, open, close }: MobileTabBarProps & { open: boolean; close: () => void }) {
   const pathname = usePathname();
   const groups = (isAdmin ? [...MAIN, ADMIN] : MAIN).filter(isGroup);
   const credit = creditsLabel(credits);
@@ -136,11 +140,11 @@ function MobileMenu({ email, plan, isAdmin, writerOpen, freePlan, credits, signO
     <div id="mobile-menu" className="mm-sheet" role="dialog" aria-modal="true" aria-label="Menu" data-open={open || undefined} inert={!open}>
       <div className="mm-body">
         <Link href="/billing" className="mm-account" onClick={close}>
-          <span className="mm-avatar" aria-hidden="true">
-            {email.slice(0, 1).toUpperCase()}
+          <span className="mm-avatar" aria-hidden="true" data-photo={avatar ? "" : undefined}>
+            {avatar ? <img src={avatar} alt="" /> : name.slice(0, 1).toUpperCase()}
           </span>
           <span className="mm-account-text">
-            <strong>{email.split("@")[0]}</strong>
+            <strong>{name}</strong>
             <span>
               {plan ? PLAN_NAME[plan] : email} · {credit.text === "Unlimited" ? "Unlimited credits" : `${credit.text} credits`}
             </span>

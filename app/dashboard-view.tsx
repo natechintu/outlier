@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense, ViewTransition, type ReactNode } from "react";
 import { SectionBoundary } from "@/components/section-boundary";
-import { greetingName } from "@/lib/analytics/dashboard";
+import { accountIdentity } from "@/lib/account/identity";
 import type { CurrentUser } from "@/lib/auth/session";
 import { timeAgo } from "@/lib/format";
 import { readSavedNiches } from "@/lib/niches/saved";
@@ -51,7 +51,8 @@ export async function DashboardView({ current }: { current: CurrentUser }) {
   const [preferences, lastVisitAt] = await Promise.all([services.onboarding.getPreferences(userId), (current.isTestSession ? Promise.resolve(null) : services.dashboard.registerVisit(userId))]);
   const niches = preferences?.niches ?? [];
   const ownChannel = preferences?.channel ?? null;
-  const name = greetingName(current.email, current.user.user_metadata?.full_name as string | undefined);
+  // Their channel's name when they've added one (the same identity the sidebar shows).
+  const { name } = await accountIdentity(userId, current.email, (current.user.user_metadata?.full_name as string | undefined) ?? null);
 
   return (
     <div className="dash home">

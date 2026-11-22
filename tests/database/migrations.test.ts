@@ -651,4 +651,37 @@ describe("supabase migrations", () => {
       db.query(`insert into public.credits (workspace_id, delta, source) values ($1, 10, 'usage')`, [ws]),
     ).rejects.toThrow(/credits_sign_matches_source/);
   });
+
+  // Last on purpose: after the refresh, channels that haven't synced read from the snapshot.
+  it("serves Shorts channels from the snapshot, and live once a channel syncs", async () => {
+    // recent_vph moves with the clock, so it's left out of the comparison.
+    const all = async () =>
+      (await db.query<Record<string, unknown>>(`select * from public.shorts_channels order by channel_id`)).rows.map(
+        ({ recent_vph: _clock, ...row }) => row,
+      );
+    const live = await all();
+    expect(live.length).toBeGreaterThan(0);
+
+    await db.query(`refresh materialized view concurrently public.shorts_channel_stats_snapshot`);
+    const stale = await db.query<{ n: number }>(
+      `select count(*)::int as n from public.channels c
+       left join public.shorts_channel_stats_snapshot m on m.channel_id = c.id
+       where m.channel_id is null or c.last_synced_at is distinct from m.synced_at`,
+    );
+    expect(stale.rows[0]!.n).toBe(0);
+    expect(await all()).toEqual(live);
+
+    const channel = (await db.query<{ id: string }>(`select id from public.channels where youtube_channel_id = 'UCssssssssssssssssssssss'`))
+      .rows[0]!.id;
+    const avgViews = async () =>
+      Number(
+        (await db.query<{ avg_short_views: string }>(`select avg_short_views from public.shorts_channels where channel_id = $1`, [channel]))
+          .rows[0]!.avg_short_views,
+      );
+    const before = await avgViews();
+    await db.query(`update public.videos set view_count = view_count * 10 where channel_id = $1 and format = 'short'`, [channel]);
+    expect(await avgViews()).toBe(before); // not synced yet: the snapshot's numbers
+    await db.query(`update public.channels set last_synced_at = now() where id = $1`, [channel]);
+    expect(await avgViews()).toBeGreaterThan(before * 9); // synced: worked out live
+  });
 });

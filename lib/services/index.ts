@@ -422,7 +422,9 @@ export function getServices(): Services {
     { type: "catalog.detect_languages", everyHours: 24 },
     { type: MONITOR_VIDEOS_JOB_TYPE, everyHours: 1 },
     { type: MONITOR_CHANNELS_JOB_TYPE, everyHours: 1 },
-    { type: NICHE_LABEL_JOB_TYPE, everyHours: 1 },
+    // Every 10 minutes: a run gets only part of one tick's 75 seconds, so hourly runs labeled
+    // ~30-60 channels an hour. Claude's daily background share still caps what it spends.
+    { type: NICHE_LABEL_JOB_TYPE, everyHours: 1 / 6 },
     ...(config.OPENROUTER_API_KEY && config.EMBED_MAX_PER_RUN > 0 ? [{ type: EMBED_CHANNELS_JOB_TYPE, everyHours: 1 }] : []),
     ...(config.ANTHROPIC_API_KEY && config.FACELESS_MAX_PER_RUN > 0 ? [{ type: FACELESS_JOB_TYPE, everyHours: 1 }] : []),
     ...(config.ANTHROPIC_API_KEY && config.BREAKDOWN_MAX_PER_RUN > 0 ? [{ type: VIDEO_BREAKDOWN_JOB_TYPE, everyHours: 1 }] : []),

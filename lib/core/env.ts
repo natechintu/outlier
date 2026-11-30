@@ -237,7 +237,7 @@ const serverEnvSchema = z.object({
   /** Outlier videos Claude explains per hourly run (hook, style, angle, how to copy), about $0.0003 each. 0 turns it off. */
   BREAKDOWN_MAX_PER_RUN: z.coerce.number().int().min(0).max(500).default(40),
   NICHE_LABEL_BATCH_SIZE: z.coerce.number().int().min(1).max(50).default(8),
-  /** Channels labeled per hourly run. */
+  /** Channels labeled per run (every 10 minutes). */
   NICHE_LABEL_MAX_PER_RUN: z.coerce.number().int().min(0).max(5_000).default(200),
   /**
    * Library growth: discovery searches per run (runs every 2h) and per UTC day. 0 turns growth off.

@@ -50,7 +50,7 @@ function* inChunks<T>(values: readonly T[], size = IDS_PER_REQUEST): Generator<T
 }
 
 /** Channels whose uploads the labeling queue reads at once. */
-const UPLOAD_READS_AT_ONCE = 8;
+const UPLOAD_READS_AT_ONCE = 16;
 
 export class ChannelRepository {
   constructor(private readonly db: DatabaseClient) {}

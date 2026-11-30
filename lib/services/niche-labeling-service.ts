@@ -15,6 +15,9 @@ import {
 } from "@/lib/niches/labeling";
 import { CONFIDENT, labelWithRules, RULES_MODEL, type RuleLabel } from "@/lib/niches/rule-labeler";
 
+/** Claude batches in flight at once during a labeling run. */
+const BATCHES_AT_ONCE = 4;
+
 export interface LabelRunResult {
   labeled: number;
   /** Of those, how many the AI provider labeled. */
@@ -117,46 +120,68 @@ export class NicheLabelingService {
     reviewed: Set<string>,
     signal?: AbortSignal,
   ): Promise<void> {
-    for (let i = 0; i < channels.length && !signal?.aborted; i += this.config.batchSize) {
-      const batch = channels.slice(i, i + this.config.batchSize);
-      const inputs: ChannelLabelInput[] = batch.map((channel, index) => ({
-        ref: `c${index + 1}`,
-        title: channel.title,
-        description: channel.description,
-        keywords: channel.keywords,
-        topicCategories: channel.topic_categories,
-        subscriberCount: channel.subscriber_count,
-        recentTitles: channel.recentTitles,
-        recentTags: channel.recentTags,
-      }));
-      result.batches += 1;
-      try {
-        const response = await provider.generateObject({
-          system: LABEL_SYSTEM_PROMPT,
-          messages: [{ role: "user", content: buildLabelPrompt(inputs) }],
-          schema: labelBatchSchema,
-          schemaName: "channel_labels",
-          effort: "low",
-          maxOutputTokens: 400 * batch.length + 2_000,
-          ...(signal ? { signal } : {}),
-        });
-        result.inputTokens += response.usage.inputTokens;
-        result.outputTokens += response.usage.outputTokens;
-        const byRef = new Map(response.object.channels.map((label) => [label.ref, label]));
-        for (const channel of batch) reviewed.add(channel.id);
-        for (const [index, channel] of batch.entries()) {
-          const raw = byRef.get(`c${index + 1}`);
-          const label = raw ? normalizeLabel(raw) : null;
-          if (label) labels.set(channel.id, { label, model: response.model });
-        }
-      } catch (error) {
-        this.log.warn("AI niche labeling batch failed; keeping rule labels", { size: batch.length, error });
-        // Only an unusable answer about these channels counts as a review. Outages, rate limits and
-        // setup problems (retired model, bad key) stop the run so the channels are tried again later.
-        if (!isAppError(error) || error.code !== "UPSTREAM_ERROR" || error instanceof AiBudgetSpentError || error instanceof AiBalanceEmptyError) break;
-        for (const channel of batch) reviewed.add(channel.id);
+    const batches: PendingChannel[][] = [];
+    for (let i = 0; i < channels.length; i += this.config.batchSize) batches.push(channels.slice(i, i + this.config.batchSize));
+    // A few batches at once: one at a time, Claude's answer time capped a run at about 55
+    // channels an hour while thousands waited. An outage or a spent budget stops every lane.
+    let next = 0;
+    let stopped = false;
+    const lane = async () => {
+      while (next < batches.length && !stopped && !signal?.aborted) {
+        const batch = batches[next++]!;
+        if (!(await this.labelBatch(provider, batch, labels, result, reviewed, signal))) stopped = true;
       }
+    };
+    await Promise.all(Array.from({ length: Math.min(BATCHES_AT_ONCE, batches.length) }, lane));
+  }
+
+  /** One batch; false when the run should stop (outage, limits, budget), true otherwise. */
+  private async labelBatch(
+    provider: TextProvider,
+    batch: PendingChannel[],
+    labels: Map<string, { label: RuleLabel; model: string }>,
+    result: LabelRunResult,
+    reviewed: Set<string>,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const inputs: ChannelLabelInput[] = batch.map((channel, index) => ({
+      ref: `c${index + 1}`,
+      title: channel.title,
+      description: channel.description,
+      keywords: channel.keywords,
+      topicCategories: channel.topic_categories,
+      subscriberCount: channel.subscriber_count,
+      recentTitles: channel.recentTitles,
+      recentTags: channel.recentTags,
+    }));
+    result.batches += 1;
+    try {
+      const response = await provider.generateObject({
+        system: LABEL_SYSTEM_PROMPT,
+        messages: [{ role: "user", content: buildLabelPrompt(inputs) }],
+        schema: labelBatchSchema,
+        schemaName: "channel_labels",
+        effort: "low",
+        maxOutputTokens: 400 * batch.length + 2_000,
+        ...(signal ? { signal } : {}),
+      });
+      result.inputTokens += response.usage.inputTokens;
+      result.outputTokens += response.usage.outputTokens;
+      const byRef = new Map(response.object.channels.map((label) => [label.ref, label]));
+      for (const channel of batch) reviewed.add(channel.id);
+      for (const [index, channel] of batch.entries()) {
+        const raw = byRef.get(`c${index + 1}`);
+        const label = raw ? normalizeLabel(raw) : null;
+        if (label) labels.set(channel.id, { label, model: response.model });
+      }
+    } catch (error) {
+      this.log.warn("AI niche labeling batch failed; keeping rule labels", { size: batch.length, error });
+      // Only an unusable answer about these channels counts as a review. Outages, rate limits and
+      // setup problems (retired model, bad key) stop the run so the channels are tried again later.
+      if (!isAppError(error) || error.code !== "UPSTREAM_ERROR" || error instanceof AiBudgetSpentError || error instanceof AiBalanceEmptyError) return false;
+      for (const channel of batch) reviewed.add(channel.id);
     }
+    return true;
   }
 
   private async save(channelId: string, label: RuleLabel, model: string, at: Date, entityIds: Map<string, Promise<string>>): Promise<void> {

@@ -53,10 +53,17 @@ export function labelingProvider(config: {
 }
 
 /** Claude alone for background work, or null without a key; fast enough to run while someone waits. */
-export function backgroundClaude(config: { ANTHROPIC_API_KEY?: string | undefined }, budget?: SpendBudget): TextProvider | null {
+export function backgroundClaude(config: { ANTHROPIC_API_KEY?: string | undefined }, budget?: SpendBudget, model: string = BACKGROUND_MODEL): TextProvider | null {
   if (!config.ANTHROPIC_API_KEY) return null;
-  return new AnthropicTextProvider({ apiKey: config.ANTHROPIC_API_KEY, model: BACKGROUND_MODEL, ...(budget ? { budget } : {}) });
+  return new AnthropicTextProvider({ apiKey: config.ANTHROPIC_API_KEY, model, ...(budget ? { budget } : {}) });
 }
+
+/**
+ * The model behind video breakdowns ("why it worked", "how to copy it"): the
+ * analysis people read on every outlier, so worth more than labeling. About
+ * $0.01-0.02 a video at ~60 a day, roughly $20-35 a month.
+ */
+export const BREAKDOWN_MODEL = "claude-sonnet-5-5";
 
 /**
  * The writer members get. Side by side on the live prompt, Haiku held length
@@ -90,7 +97,7 @@ export function scriptProvider(config: {
 }, options: { premium?: boolean; claude?: boolean; budget?: SpendBudget } = {}): TextProvider | null {
   const chain: TextProvider[] = [];
   const named = config.SCRIPT_MODEL?.trim();
-  // Pro writes without Claude: Gemini first, then the OpenRouter models.
+  // Every plan writes with Claude now; `claude: false` (Gemini, then OpenRouter) is kept for the "basic" writer no plan uses.
   const useClaude = options.claude !== false;
 
   if (useClaude && config.ANTHROPIC_API_KEY) {

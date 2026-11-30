@@ -178,7 +178,8 @@ describe("NicheLabelingService", () => {
     expect(misconfigured.saved.get("a")).toMatchObject({ model: RULES_MODEL });
 
     const down = setup({ ai: true, pending: [vagueChannel("a"), vagueChannel("b"), vagueChannel("c")], respond: () => new Error("529 overloaded") });
-    expect(await down.service.labelPending({ maxChannels: 10, now: () => NOW })).toMatchObject({ labeled: 3, byAi: 0, batches: 1 });
+    // Batches run a few at a time, so the ones already sent when the outage hits still count; nothing after them is sent.
+    expect(await down.service.labelPending({ maxChannels: 10, now: () => NOW })).toMatchObject({ labeled: 3, byAi: 0, batches: 2 });
     // An outage isn't a review: these stay eligible for the next run.
     expect(down.saved.get("a")).toMatchObject({ model: RULES_MODEL });
   });

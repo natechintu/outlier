@@ -49,6 +49,9 @@ function* inChunks<T>(values: readonly T[], size = IDS_PER_REQUEST): Generator<T
   for (let i = 0; i < values.length; i += size) yield values.slice(i, i + size);
 }
 
+/** Channels whose uploads the labeling queue reads at once. */
+const UPLOAD_READS_AT_ONCE = 8;
+
 export class ChannelRepository {
   constructor(private readonly db: DatabaseClient) {}
 
@@ -359,22 +362,28 @@ export class ChannelRepository {
   ): Promise<Awaited<ReturnType<ChannelRepository["listUnlabeled"]>>> {
     if (channels.length === 0) return [];
 
-    // Chunked: hundreds of ids in one filter overflow the request URL limit.
+    // One small read per channel, a few at a time. A single read for a hundred channels
+    // was capped at the API's 1,000 rows, and the busiest channels' newest uploads filled
+    // it: everyone else looked like they had no uploads and was skipped, run after run.
     const videos: { channel_id: string; title: string; tags: string[] | null; published_at: string }[] = [];
-    for (let i = 0; i < channels.length; i += 100) {
-      const ids = channels.slice(i, i + 100).map((c) => c.id);
-      videos.push(
-        ...unwrap(
-          await this.db
-            .from("videos")
-            .select("channel_id, title, tags, published_at")
-            .in("channel_id", ids)
-            .order("published_at", { ascending: false })
-            .limit(ids.length * 15),
-          "channels.listUnlabeledVideos",
-        ),
-      );
-    }
+    let next = 0;
+    const worker = async () => {
+      while (next < channels.length) {
+        const channel = channels[next++]!;
+        videos.push(
+          ...unwrap(
+            await this.db
+              .from("videos")
+              .select("channel_id, title, tags, published_at")
+              .eq("channel_id", channel.id)
+              .order("published_at", { ascending: false })
+              .limit(15),
+            "channels.listUnlabeledVideos",
+          ),
+        );
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_READS_AT_ONCE, channels.length) }, worker));
     const byChannel = new Map<string, { titles: string[]; uploads: { title: string; tags: string[] }[]; tags: Map<string, number> }>();
     for (const video of videos) {
       const entry = byChannel.get(video.channel_id) ?? { titles: [], uploads: [], tags: new Map<string, number>() };

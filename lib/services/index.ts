@@ -47,7 +47,7 @@ import { VideoBreakdownRepository } from "@/lib/database/repositories/breakdowns
 import { JobQueue } from "@/lib/jobs/queue";
 import type { JobRegistry } from "@/lib/jobs/registry";
 import { JobScheduler } from "@/lib/jobs/scheduler";
-import { backgroundClaude, labelingProvider, scriptProvider } from "@/lib/ai/select";
+import { backgroundClaude, BREAKDOWN_MODEL, labelingProvider, scriptProvider } from "@/lib/ai/select";
 import { MonthlySpendBudget } from "@/lib/ai/budget";
 import { SavedScriptRepository } from "@/lib/database/repositories/saved-scripts";
 import { StyleSampleRepository } from "@/lib/database/repositories/style-samples";
@@ -312,7 +312,7 @@ export function getServices(): Services {
   const claudeBudget = new MonthlySpendBudget(repositories.usage, config.ANTHROPIC_MONTHLY_BUDGET_USD, { weeklyUsd });
   const backgroundBudget = new MonthlySpendBudget(repositories.usage, config.ANTHROPIC_MONTHLY_BUDGET_USD, { shareUsd: config.ANTHROPIC_BACKGROUND_BUDGET_USD, weeklyUsd });
   const traits = new ChannelTraitsService({ vision: backgroundClaude(config, backgroundBudget), traits: repositories.traits, videos: repositories.videos, channels: repositories.channels });
-  const breakdowns = new VideoBreakdownService({ ai: backgroundClaude(config, backgroundBudget), videos: repositories.videos, breakdowns: repositories.breakdowns });
+  const breakdowns = new VideoBreakdownService({ ai: backgroundClaude(config, backgroundBudget, BREAKDOWN_MODEL), videos: repositories.videos, breakdowns: repositories.breakdowns });
   // Niche labeling is rule-based and free; an AI provider only gives unsure channels a second opinion.
   const text = labelingProvider(config, backgroundBudget);
   if (text && !getAIProviders().has("text")) getAIProviders().register("text", text);

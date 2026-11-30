@@ -91,6 +91,15 @@ describe("VideoBreakdownService.breakdownPending", () => {
     expect(generateObject).toHaveBeenCalledTimes(3);
   });
 
+  it("skips a video whose thumbnail is gone instead of ending the run", async () => {
+    const { service, generateObject } = setup({
+      week: [video("gone", 10), video("b", 9)],
+      answers: [new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Unable to download the file. Please verify the URL and try again."}}'), ANSWER],
+    });
+    expect(await service.breakdownPending({ maxVideos: 10 }, NOW)).toEqual({ analyzed: 1, failed: 1 });
+    expect(generateObject).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing without Claude", async () => {
     const service = new VideoBreakdownService({ ai: null, videos: {} as never, breakdowns: {} as never });
     expect(await service.breakdownPending({ maxVideos: 10 }, NOW)).toMatchObject({ analyzed: 0, skipped: "no ANTHROPIC_API_KEY" });

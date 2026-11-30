@@ -58,12 +58,6 @@ export function backgroundClaude(config: { ANTHROPIC_API_KEY?: string | undefine
   return new AnthropicTextProvider({ apiKey: config.ANTHROPIC_API_KEY, model, ...(budget ? { budget } : {}) });
 }
 
-/**
- * The model behind video breakdowns ("why it worked", "how to copy it"): the
- * analysis people read on every outlier, so worth more than labeling. About
- * $0.01-0.02 a video at ~60 a day, roughly $20-35 a month.
- */
-export const BREAKDOWN_MODEL = "claude-sonnet-5-5";
 
 /**
  * The writer members get. Side by side on the live prompt, Haiku held length

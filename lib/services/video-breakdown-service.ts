@@ -10,6 +10,17 @@ import type { VideoFeedRow } from "@/types/database";
 
 /** Only videos that clearly beat their channel are worth explaining. */
 const MIN_OUTLIER = 3;
+
+/**
+ * Claude couldn't fetch the thumbnail (the video was deleted or made private):
+ * a problem with that one video, not with Claude. Treated as anything else, it
+ * ended the run, and the same dead video led the queue every hour, so whole
+ * hours went by with nothing explained.
+ */
+export function isThumbnailUnavailable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /unable to download the file/i.test(message);
+}
 const DAY_MS = 86_400_000;
 
 /**
@@ -59,7 +70,9 @@ export class VideoBreakdownService {
       } catch (error) {
         failed += 1;
         this.log.warn("video breakdown failed", { videoId: video.video_id, error });
-        // An unusable answer about one video: move on. Out of budget, rate limited or down: stop until next hour.
+        // An unusable answer or a thumbnail that's gone: move on to the next video.
+        // Out of budget, rate limited or down: stop until next hour.
+        if (isThumbnailUnavailable(error)) continue;
         if (error instanceof AiBudgetSpentError || error instanceof AiBalanceEmptyError || !isAppError(error) || error.code !== "UPSTREAM_ERROR") break;
       }
     }

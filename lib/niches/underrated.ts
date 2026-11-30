@@ -42,6 +42,12 @@ export interface UnderratedOptions {
   minViewsPerDay?: number;
   /** Share of views small channels must get; below it the audience only watches the big accounts. */
   minSmallShare?: number;
+  /**
+   * Keep only one niche per word (the default): "clash royale" shuts out "clash
+   * of clans". Discover turns it off and drops true duplicates by the uploads
+   * they share instead, since a shared "of" or "dead" says nothing.
+   */
+  distinctWords?: boolean;
   now?: Date;
 }
 
@@ -182,7 +188,7 @@ export function findUnderratedNiches(
     if (!candidate.term.includes(" ") && spaced.has(nicheKey(candidate.term)) && !canonicalNiche(candidate.term)) continue;
     if (chosen.length >= max) break;
     const words = new Set(normalizeName(candidate.term).split(" "));
-    if (chosen.some((c) => normalizeName(c.term).split(" ").some((word) => words.has(word)))) continue;
+    if (options.distinctWords !== false && chosen.some((c) => normalizeName(c.term).split(" ").some((word) => words.has(word)))) continue;
     // "rdr2" and "red dead" are the same niche: show it once, under its proper name.
     const name = displayNicheName(candidate.term);
     if (takenNames.has(nicheKey(name))) continue;

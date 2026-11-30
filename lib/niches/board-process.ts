@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createLogger } from "@/lib/core/logger";
 import type { IdeaLens } from "@/lib/niches/breakouts";
+import { recordDay } from "@/lib/niches/daily-board";
 import type { DiscoverFormat } from "@/lib/niches/discover";
 import type { NicheBoard } from "@/lib/services/niche-service";
 
@@ -19,9 +20,14 @@ import type { NicheBoard } from "@/lib/services/niche-service";
  */
 
 const log = createLogger({ module: "niches.board-process" });
-const TIMEOUT_MS = 8 * 60_000;
-/** A saved board younger than this is served as it is; older, it's served while a new one is worked out. */
-const FRESH_MS = 60 * 60_000;
+/** Mining wide takes a while on one core; past this the saved board stays up and the next look tries again. */
+const TIMEOUT_MS = 15 * 60_000;
+/**
+ * A saved board younger than this is served as it is; older, it's served while
+ * a new one is worked out. The ranking is daily, so a few hours is plenty and
+ * leaves the core free most of the time.
+ */
+const FRESH_MS = 3 * 60 * 60_000;
 /** Too old to show at all: wait for a new one instead. */
 const USABLE_MS = 3 * 24 * 3_600_000;
 export const BOARD_CHILD_ENV = "OUTLIER_BOARD_CHILD";
@@ -49,6 +55,8 @@ const cacheFile = (format: DiscoverFormat, lens: IdeaLens) => path.join(process.
 export async function runBoardProcess(format: DiscoverFormat, lens: IdeaLens): Promise<NicheBoard> {
   const saved = await readSaved(format, lens);
   if (saved) {
+    // A board from an earlier day stands as that day's ranking if nothing was kept for it.
+    void recordDay(format, saved.board.discover, saved.at);
     const age = Date.now() - saved.at;
     if (age < FRESH_MS) return saved.board;
     if (age < USABLE_MS) {
@@ -70,6 +78,8 @@ function refresh(format: DiscoverFormat, lens: IdeaLens): Promise<NicheBoard> {
   const tracked = run
     .then(async (board) => {
       await save(format, lens, board);
+      // The day's first board is the day's ranking.
+      await recordDay(format, board.discover, Date.now());
       return board;
     })
     .finally(() => shared.running.delete(key));

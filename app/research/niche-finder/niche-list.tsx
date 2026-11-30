@@ -22,6 +22,8 @@ export interface NicheRow {
   proof: { label: string; text: string; href: string } | null;
   /** Shows "Not for me", which hides it from this account's board. */
   hideable: boolean;
+  /** Places climbed since yesterday's ranking (negative: fell), "new" when it wasn't on it. */
+  move?: number | "new" | null;
 }
 
 const SHOWN = 20;
@@ -43,12 +45,15 @@ export function NicheList({
   columns,
   noun,
   controls,
+  caption,
   footer,
 }: {
   rows: NicheRow[];
   columns: { label: string; hint: string }[];
   noun: string;
   controls?: ReactNode;
+  /** A line under the toolbar about the ranking itself. */
+  caption?: ReactNode;
   footer?: ReactNode;
 }) {
   const [query, setQuery] = useState("");
@@ -85,6 +90,7 @@ export function NicheList({
         ) : null}
         {controls ? <div className="nf-controls">{controls}</div> : null}
       </div>
+      {caption}
 
       {matches.length === 0 ? (
         <div className="nf-none">
@@ -148,6 +154,7 @@ function Row({ row, rank, columns, index }: { row: NicheRow; rank: number; colum
               </span>
             ))}
             {row.strong ? <span className="nf-badge" data-strong>Strong all round</span> : null}
+            <MoveChip move={row.move ?? null} />
           </span>
           <span className="nf-reason">{row.reason}</span>
         </span>
@@ -209,5 +216,25 @@ function Row({ row, rank, columns, index }: { row: NicheRow; rank: number; colum
         </div>
       </div>
     </details>
+  );
+}
+
+/** "▲3" climbed three places since yesterday, "▼2" fell two, "New today" wasn't ranked yesterday; nothing when it held. */
+function MoveChip({ move }: { move: number | "new" | null }) {
+  if (move === null || move === 0) return null;
+  if (move === "new") {
+    return (
+      <span className="nf-move" data-dir="new" title="Not on yesterday's ranking">
+        New today
+      </span>
+    );
+  }
+  const up = move > 0;
+  const places = Math.abs(move);
+  return (
+    <span className="nf-move" data-dir={up ? "up" : "down"} title={`${up ? "Up" : "Down"} ${places} place${places === 1 ? "" : "s"} since yesterday`}>
+      {up ? "▲" : "▼"}
+      {places}
+    </span>
   );
 }

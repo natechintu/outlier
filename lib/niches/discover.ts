@@ -312,9 +312,11 @@ export function discoverNiches(
   videos: readonly NicheVideo[],
   channels: ReadonlyMap<string, NicheChannel>,
   format: DiscoverFormat,
-  options: { now?: Date; max?: number; weightOf?: (publishedAt: string) => number } = {},
+  options: { now?: Date; max?: number; weightOf?: (publishedAt: string) => number; maxDominance?: number; minSmallShare?: number } = {},
 ): DiscoveredNiche[] {
   const now = options.now ?? new Date();
+  const maxDominance = options.maxDominance ?? MAX_DOMINANCE;
+  const minSmallShare = options.minSmallShare ?? MIN_SMALL_SHARE;
   const slice = videos.filter(
     (v) =>
       (format === "shorts" ? v.format === "short" : v.format === "long_form") &&
@@ -328,7 +330,9 @@ export function discoverNiches(
   // Mine wide, then keep only names with a known category: that drops title words
   // like "hero" or "david" and gives every niche a real RPM band.
   const categories = new Map<string, NicheCategory>();
-  const mined = findUnderratedNiches(slice, channels, { max: options.max ?? 400, now, minViewsPerDay, maxDominance: MAX_DOMINANCE, minSmallShare: MIN_SMALL_SHARE }).filter((niche) => {
+  // Mine wide: niches that only share a word ("Call of Duty", "Clash of Clans") both stay, and the
+  // twin check below drops the ones that are really the same uploads under two names.
+  const mined = findUnderratedNiches(slice, channels, { max: options.max ?? MINE_MAX, now, minViewsPerDay, maxDominance, minSmallShare, distinctWords: false }).filter((niche) => {
     const category = categoryFor(niche.term) ?? channelCategory(niche, slice, channels);
     if (category) categories.set(niche.term, category);
     return category !== null;
@@ -361,7 +365,7 @@ export function discoverNiches(
     // numbers and examples come from the uploads that actually name it ("Blade Ball", "MLB The Show"),
     // not every video with that word in it.
     if (videos.length < MIN_NICHE_VIDEOS || new Set(videos.map((v) => v.channel_id)).size < MIN_NICHE_CHANNELS) continue;
-    const niche = assessNiche(found.term, videos, channels, { now, minViewsPerDay, maxDominance: MAX_DOMINANCE, minSmallShare: MIN_SMALL_SHARE });
+    const niche = assessNiche(found.term, videos, channels, { now, minViewsPerDay, maxDominance, minSmallShare });
     if (!niche) continue;
     // Examples say the name in the title where they can; a hashtag-only match ("#zelda" on a GTA 6 meme) reads as a mismatch.
     const phrases = phrasesOf(found.term);
@@ -391,15 +395,19 @@ const SPAM = /\b(s[e3]x|sexy|nsfw|erotic|onlyfans|nude|kissing (?:massage|scene)
 /** Mined phrases that pass every test and still aren't something to start a channel on. */
 const NOT_NICHES = new Set(["explains", "explained", "person business", "camera phone", "30th anniversary", "sales", "lifestyle", "easter egg", "admin abuse", "iso hemlock", "software", "beginner friendly", "tech reviews"]);
 
+/** Candidates the miner hands over; most fall to the checks below, so it mines well past what's shown. */
+const MINE_MAX = 1_500;
+
 /** Uploads that must name a niche, and channels posting them, before it's shown. Same floor as the miner. */
 const MIN_NICHE_VIDEOS = 6;
 const MIN_NICHE_CHANNELS = 4;
 /**
- * Only shut out niches a newcomer has next to no chance in. A crowded niche with
- * big money still belongs on the board, scored down on "Untapped", not hidden.
+ * Only shut out niches a newcomer has no chance in at all. A crowded niche still
+ * belongs on the board, scored down on "Untapped" and ranked low, not hidden:
+ * at 0.8 and 10% these two hid half the niches the library could show.
  */
-const MAX_DOMINANCE = 0.8;
-const MIN_SMALL_SHARE = 0.1;
+const MAX_DOMINANCE = 0.95;
+const MIN_SMALL_SHARE = 0.02;
 
 /** Channels that have to say a name in their titles, not just hashtag it, before it's a niche. */
 const MIN_TITLE_CHANNELS = 3;
@@ -483,10 +491,13 @@ function sameNiche(a: UnderratedNiche, b: UnderratedNiche, aIds: Set<string>, bI
 /** What a best bet has to be good at. Pay only breaks ties: in gaming it's who watches, not the niche. */
 const BET_PARTS = ["easy", "audience", "views", "untapped"] as const;
 
+/** What ranking a niche needs: enough to rank yesterday's board, kept without its examples, the same way as today's. */
+export type Rankable = Pick<DiscoveredNiche, "scores" | "total">;
+
 /** 0-1 for each niche: where it stands in this list, 1 = top. Ties share a rank. */
-function percentiles(niches: readonly DiscoveredNiche[], value: (n: DiscoveredNiche) => number): Map<DiscoveredNiche, number> {
+function percentiles<T extends Rankable>(niches: readonly T[], value: (n: T) => number): Map<T, number> {
   const values = niches.map(value).sort((a, b) => a - b);
-  const out = new Map<DiscoveredNiche, number>();
+  const out = new Map<T, number>();
   for (const n of niches) {
     const v = value(n);
     const below = values.filter((x) => x < v).length;
@@ -502,15 +513,15 @@ function percentiles(niches: readonly DiscoveredNiche[], value: (n: DiscoveredNi
  * Relative, so it works inside gaming, where every niche pays about the same,
  * as well as across all niches.
  */
-export function allRoundScores(niches: readonly DiscoveredNiche[]): Map<DiscoveredNiche, { weakest: number; pay: number }> {
+export function allRoundScores<T extends Rankable>(niches: readonly T[]): Map<T, { weakest: number; pay: number }> {
   const ranks = BET_PARTS.map((part) => percentiles(niches, (n) => n.scores[part]));
   const pay = percentiles(niches, (n) => n.scores.rpm);
   return new Map(niches.map((n) => [n, { weakest: Math.min(...ranks.map((r) => r.get(n)!)), pay: pay.get(n)! }]));
 }
 
-export function sortDiscovered(niches: readonly DiscoveredNiche[], sort: DiscoverSort): DiscoveredNiche[] {
+export function sortDiscovered<T extends Rankable>(niches: readonly T[], sort: DiscoverSort): T[] {
   const round = sort === "bets" ? allRoundScores(niches) : null;
-  const key: Record<DiscoverSort, (n: DiscoveredNiche) => number> = {
+  const key: Record<DiscoverSort, (n: T) => number> = {
     bets: (n) => {
       const r = round!.get(n)!;
       return 0.8 * r.weakest + 0.2 * r.pay + n.total / 10_000;

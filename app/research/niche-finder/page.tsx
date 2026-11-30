@@ -24,6 +24,7 @@ import { TopicInput } from "./topic-input";
 import { BoardBody, BoardNav, NavLink, NavSelect } from "./board-nav";
 import { NicheList, type NicheRow } from "./niche-list";
 import { allRoundScores, rpmTierOf, sortDiscovered, type DiscoveredNiche, type DiscoverFormat, type DiscoverSort } from "@/lib/niches/discover";
+import { previousDay } from "@/lib/niches/daily-board";
 import type { RadarNiche, RisingGameNiche } from "@/lib/services/niche-radar-service";
 import { marketOf } from "@/lib/radar/markets";
 import type { Breakout, RisingChannel } from "@/lib/niches/breakouts";
@@ -143,12 +144,24 @@ export default async function NicheFinderPage({ searchParams }: { searchParams: 
   const hidden = new Set(readHiddenNiches(user.user_metadata));
   const notHidden = discovered.filter((n) => !hidden.has(topicKey(n.term)));
   const hiddenCount = discovered.length - notHidden.length;
-  const shown = notHidden.filter((n) => (!gaming || n.category === "Gaming") && (view.rpm === "all" || rpmTierIn(view.lens, n.rpmTier, n.term) === view.rpm));
+  // Today's board and yesterday's go through the same filters, so their ranks compare.
+  const keepShown = <T extends Pick<DiscoveredNiche, "term" | "category" | "rpmTier">>(list: readonly T[]) =>
+    list.filter((n) => !hidden.has(topicKey(n.term)) && (!gaming || n.category === "Gaming") && (view.rpm === "all" || rpmTierIn(view.lens, n.rpmTier, n.term) === view.rpm));
+  const shown = keepShown(discovered);
   const sorted = sortDiscovered(shown, view.sort);
+  const yesterday = discovered.length > 0 ? await previousDay(view.format).catch(() => null) : null;
+  const before = yesterday ? new Map(sortDiscovered(keepShown(yesterday.niches), view.sort).map((n, i) => [n.term, i + 1])) : null;
+  // Places climbed since yesterday's ranking (negative: fell), "new" for a niche that wasn't on it.
+  const moves = new Map<string, Move>(
+    sorted.map((n, i) => {
+      const was = before?.get(n.term);
+      return [n.term, before ? (was === undefined ? "new" : was - (i + 1)) : null];
+    }),
+  );
   // Strong on everything next to the rest of what's shown.
   const allRound = new Set([...allRoundScores(shown)].flatMap(([n, r]) => (r.weakest >= 0.5 ? [n.term] : [])));
-  // On the default sort, niches in the creator's own games lead.
-  const discoverList = (view.sort === "bets" ? mineFirst(sorted, personal.games, (n) => gameIn(n.term)) : sorted).slice(0, 60);
+  // Every niche, in score order: the creator's own games are shown above the list, not moved up it.
+  const discoverList = sorted;
   const mine = gaming ? personal.games : [];
   // Saved games get what's moved for them: views, breakouts, climbing Steam or Roblox.
   const savedGames = result ? [] : savedList.filter((n) => gameIn(n.topic));
@@ -200,7 +213,7 @@ export default async function NicheFinderPage({ searchParams }: { searchParams: 
       {result ? null : <SavedNiches niches={saved.map((n) => ({ ...n, alert: alerts.get(n.key) ?? null }))} />}
       {result ? <Report result={result} drill={drill} saved={isSaved(savedList, result.topic)} own={own} /> : null}
       {related.length > 0 ? <IdeaBoard ideas={related} title={`Niches next to ${result!.topic}`} sub="Other researched topics that overlap with this one" /> : null}
-      {result ? null : <DiscoverBoard niches={discoverList} hiddenCount={hiddenCount} allRound={allRound} gaps={sortGaps(radarNiches, view)} questions={questions} evergreen={evergreen} breakouts={mineFirst(proof.breakouts, mine, (b) => b.game)} rising={mineFirst(proof.rising, mine, (c) => c.game)} formats={proof.formats} games={mineFirst(proof.games, mine, (g) => g.game)} mine={mine} record={record} risingGames={risingGames} requests={requests} launches={launches} view={view} />}
+      {result ? null : <DiscoverBoard niches={discoverList} moves={moves} rankedSince={yesterday?.day ?? null} hiddenCount={hiddenCount} allRound={allRound} gaps={sortGaps(radarNiches, view)} questions={questions} evergreen={evergreen} breakouts={mineFirst(proof.breakouts, mine, (b) => b.game)} rising={mineFirst(proof.rising, mine, (c) => c.game)} formats={proof.formats} games={mineFirst(proof.games, mine, (g) => g.game)} mine={mine} record={record} risingGames={risingGames} requests={requests} launches={launches} view={view} />}
       {result && topNiches.length > 0 ? (
         <IdeaBoard ideas={topNiches} title="Other underrated niches" sub="Mined from every channel Outlier tracks: real demand, room left, and small channels winning. Pick one to dig in." />
       ) : null}
@@ -873,6 +886,8 @@ function ScoreGuide({ view }: { view: View }) {
  */
 function DiscoverBoard({
   niches,
+  moves,
+  rankedSince,
   hiddenCount,
   allRound,
   gaps,
@@ -890,6 +905,8 @@ function DiscoverBoard({
   view,
 }: {
   niches: DiscoveredNiche[];
+  moves: ReadonlyMap<string, Move>;
+  rankedSince: string | null;
   hiddenCount: number;
   allRound: ReadonlySet<string>;
   gaps: RadarNiche[];
@@ -939,7 +956,7 @@ function DiscoverBoard({
               launches={launches}
             />
           ) : (
-            <LibraryBoard niches={niches} hiddenCount={hiddenCount} allRound={allRound} view={view} mine={mine} />
+            <LibraryBoard niches={niches} moves={moves} rankedSince={rankedSince} hiddenCount={hiddenCount} allRound={allRound} view={view} mine={mine} />
           )}
         </BoardBody>
       </BoardNav>
@@ -1023,7 +1040,26 @@ const LIBRARY_BARS = {
   rpm: "What it pays per view",
 } as const;
 
-function LibraryBoard({ niches, hiddenCount, allRound, view, mine }: { niches: DiscoveredNiche[]; hiddenCount: number; allRound: ReadonlySet<string>; view: View; mine: string[] }) {
+/** Places a niche climbed since yesterday's ranking (negative: fell), "new" when it wasn't on it, null before there's a yesterday. */
+type Move = number | "new" | null;
+
+function LibraryBoard({
+  niches,
+  moves,
+  rankedSince,
+  hiddenCount,
+  allRound,
+  view,
+  mine,
+}: {
+  niches: DiscoveredNiche[];
+  moves: ReadonlyMap<string, Move>;
+  rankedSince: string | null;
+  hiddenCount: number;
+  allRound: ReadonlySet<string>;
+  view: View;
+  mine: string[];
+}) {
   const unhide = hiddenCount > 0 ? (
     <form action={hideNiche} className="discover-unhide">
       <span>{hiddenCount} niche{hiddenCount === 1 ? "" : "s"} you marked not for you {hiddenCount === 1 ? "is" : "are"} hidden.</span>
@@ -1074,9 +1110,39 @@ function LibraryBoard({ niches, hiddenCount, allRound, view, mine }: { niches: D
           }
         : null,
       hideable: true,
+      move: moves.get(n.term) ?? null,
     };
   });
-  return <NicheList rows={rows} columns={LIBRARY_COLUMNS} noun="niches" controls={<Selects view={view} />} footer={unhide} />;
+  // The creator's own games, where they stand today: shown above the ranking instead of pushed to its top.
+  const yours = rows.flatMap((row, i) => (row.badges.includes("Yours") ? [{ row, rank: i + 1 }] : []));
+  const caption = (
+    <p className="nf-caption">
+      <span className="nf-caption-dot" aria-hidden="true" />
+      Re-ranked every day on the latest numbers.{" "}
+      {rankedSince ? <>Arrows show moves since {dayLabel(rankedSince)}.</> : <>Moves since yesterday show from tomorrow.</>}
+    </p>
+  );
+  return (
+    <>
+      {yours.length > 0 ? (
+        <div className="nf-mine" aria-label="Your games on today's board">
+          <span className="nf-mine-label">Your games today</span>
+          {yours.map(({ row, rank }) => (
+            <Link key={row.key} href={row.href} className="nf-mine-item">
+              <b>#{rank}</b>
+              <span>{row.name}</span>
+              {typeof row.move === "number" && row.move !== 0 ? (
+                <em data-dir={row.move > 0 ? "up" : "down"}>{row.move > 0 ? `▲${row.move}` : `▼${-row.move}`}</em>
+              ) : row.move === "new" ? (
+                <em data-dir="new">New</em>
+              ) : null}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+      <NicheList rows={rows} columns={LIBRARY_COLUMNS} noun="niches" controls={<Selects view={view} />} caption={caption} footer={unhide} />
+    </>
+  );
 }
 
 const BAR_LABEL = { audience: "Audience", views: "Views", untapped: "Untapped", easy: "Easy start", rpm: "RPM" } as const;
@@ -1663,4 +1729,12 @@ function Lists({ metrics }: { metrics: NicheMetrics }) {
       </div>
     </div>
   );
+}
+
+/** "yesterday" for the day before today (UTC), otherwise "Nov 28". */
+function dayLabel(day: string): string {
+  const today = new Date();
+  const prior = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1)).toISOString().slice(0, 10);
+  if (day === prior) return "yesterday";
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }

@@ -20,8 +20,11 @@ import type { NicheBoard } from "@/lib/services/niche-service";
  */
 
 const log = createLogger({ module: "niches.board-process" });
-/** Mining wide takes a while on one core; past this the saved board stays up and the next look tries again. */
-const TIMEOUT_MS = 15 * 60_000;
+/**
+ * Mining wide takes a while on one core (long-form took 16 minutes on the
+ * server); past this the saved board stays up and the next look tries again.
+ */
+const TIMEOUT_MS = 30 * 60_000;
 /**
  * A saved board younger than this is served as it is; older, it's served while
  * a new one is worked out. The ranking is daily, so a few hours is plenty and

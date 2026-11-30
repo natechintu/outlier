@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FREE_TRANSCRIBE_DAILY_SECONDS, FREE_TRANSCRIBE_EVENT, TRANSCRIBE_EVENT, TranscribeService, transcribeDayStart } from "@/lib/services/transcribe-service";
 import { SAMPLE_RATE, pcm16ToFloat, snapToAudio, splitAtPauses } from "@/lib/transcribe/audio";
 import { clock, toCaptions, toSrt, toVtt, type TimedWord } from "@/lib/transcribe/captions";
+import { applyStarts, forcedAlign, logSoftmax, spell, wordStarts } from "@/lib/transcribe/align";
 
 /** A tone, with silence between `quiet` [start, end) second ranges. */
 function audio(seconds: number, quiet: [number, number][] = []): Float32Array {
@@ -77,6 +78,59 @@ describe("snapToAudio", () => {
 
 const say = (text: string, start: number, length = 0.3): TimedWord[] =>
   text.split(" ").map((w, i) => ({ text: w, start: start + i * length, end: start + (i + 1) * length }));
+
+/**
+ * CTC log-probs that hear `plan[t]` at frame t (a vocab id, 0 = blank), as a
+ * confident model would: that token near-certain, the rest unlikely.
+ */
+function heard(plan: number[], vocab = 32): Float32Array {
+  const logits = new Float32Array(plan.length * vocab);
+  for (const [t, id] of plan.entries()) for (let v = 0; v < vocab; v += 1) logits[t * vocab + v] = v === id ? 8 : 0;
+  return logSoftmax(logits, plan.length, vocab);
+}
+
+describe("word alignment", () => {
+  const [H, I, Y, O, U] = spell("hiyou") as [number, number, number, number, number];
+  const GAP = 4;
+
+  it("spells words in the model's alphabet and skips what it can't spell", () => {
+    expect(spell("it's")).toHaveLength(4);
+    expect(spell("it’s")).toEqual(spell("it's"));
+    expect(spell("2026")).toEqual([]);
+  });
+
+  it("finds the frame each letter is first heard", () => {
+    // blank blank H H I blank | Y O U U blank
+    const plan = [0, 0, H, H, I, 0, GAP, Y, O, U, U, 0];
+    expect(forcedAlign(heard(plan), plan.length, 32, [H, I, GAP, Y, O, U])).toEqual([2, 4, 6, 7, 8, 9]);
+  });
+
+  it("gives up when the letters can't fit the audio", () => {
+    expect(forcedAlign(heard([0, H]), 2, 32, [H, I, Y])).toBeNull();
+  });
+
+  it("turns letters into word starts, leaving words it can't spell for later", () => {
+    const plan = [0, 0, H, I, 0, 0, GAP, 0, Y, O, U, 0];
+    const starts = wordStarts(heard(plan), plan.length, 32, 0.02, ["hi", "42", "you"]);
+    expect(starts![0]).toBeCloseTo(0.04);
+    expect(starts![1]).toBeNull();
+    expect(starts![2]).toBeCloseTo(0.16);
+  });
+
+  it("puts aligned starts on the words in order, keeping every word on screen", () => {
+    const words = [
+      { text: "a", start: 1.2, end: 1.4 },
+      { text: "b", start: 1.5, end: 1.6 },
+      { text: "c", start: 2, end: 2.3 },
+    ];
+    const out = applyStarts(words, [1.05, 1.7, null]);
+    expect(out.map((w) => w.start)).toEqual([1.05, 1.7, 2]);
+    // "b" moved past its old end: it gets a short span that stops at "c".
+    expect(out[1]!.end).toBeGreaterThan(1.7);
+    expect(out[1]!.end).toBeLessThanOrEqual(2);
+    expect(out[0]!.end).toBeLessThanOrEqual(1.7);
+  });
+});
 
 describe("captions", () => {
   it("groups words into lines, breaking at sentence ends and pauses", () => {

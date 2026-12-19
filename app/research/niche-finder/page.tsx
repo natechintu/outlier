@@ -48,6 +48,7 @@ type SearchParams = Promise<{ topic?: string; sub?: string; format?: string; rpm
 
 const SORTS: { value: DiscoverSort; label: string }[] = [
   { value: "bets", label: "Best bets" },
+  { value: "hot", label: "Small channels winning" },
   { value: "best", label: "Highest score" },
   { value: "audience", label: "Biggest audience" },
   { value: "views", label: "Most views per video" },
@@ -149,7 +150,9 @@ export default async function NicheFinderPage({ searchParams }: { searchParams: 
     list.filter((n) => !hidden.has(topicKey(n.term)) && (!gaming || n.category === "Gaming") && (view.rpm === "all" || rpmTierIn(view.lens, n.rpmTier, n.term) === view.rpm));
   const shown = keepShown(discovered);
   const sorted = sortDiscovered(shown, view.sort);
-  const yesterday = discovered.length > 0 ? await previousDay(view.format).catch(() => null) : null;
+  const kept = discovered.length > 0 ? await previousDay(view.format).catch(() => null) : null;
+  // A day ranked before small-channel hits were scored can't be compared with today's.
+  const yesterday = kept && kept.niches.some((n) => typeof n.scores.hot === "number") ? kept : null;
   const before = yesterday ? new Map(sortDiscovered(keepShown(yesterday.niches), view.sort).map((n, i) => [n.term, i + 1])) : null;
   // Places climbed since yesterday's ranking (negative: fell), "new" for a niche that wasn't on it.
   const moves = new Map<string, Move>(
@@ -781,6 +784,8 @@ const GAP_SORT: Record<DiscoverSort, (n: RadarNiche) => number> = {
   // Weakest of demand, openness and ease; pay breaks ties, as on the library board.
   bets: (n) => 0.8 * Math.min(n.parts.demand, n.parts.gap, n.parts.ease) + 0.2 * n.parts.pay + n.score / 100,
   best: (n) => n.score,
+  // Search gaps have no channels to measure, so "small channels winning" is how open the search is.
+  hot: (n) => n.parts.gap * 10 + n.score / 100,
   audience: (n) => n.parts.demand * 10 + n.score / 100,
   rpm: (n) => n.parts.pay * 10 + n.score / 100,
   views: (n) => n.parts.demand * 10 + n.score / 100,
@@ -1033,6 +1038,7 @@ const LIBRARY_COLUMNS = [
   { label: "Per 1M views", hint: "Rough earnings per million views, from the RPM range" },
 ];
 const LIBRARY_BARS = {
+  hot: "How often channels under 100K subscribers get big views here",
   audience: "Views a month the niche pulls",
   views: "What a typical upload gets",
   untapped: "How much of the views reach small channels",
@@ -1094,8 +1100,14 @@ function LibraryBoard({
       score: n.total,
       reason: n.reason,
       stats: [formatCompact(n.monthlyViews), formatCompact(Math.round(n.metrics.medianViews)), formatPercent(n.smallChannelViewShare, 0), `~${formatMoney(n.perMillion)}`],
-      bars: (["audience", "views", "untapped", "easy", "rpm"] as const).map((k) => ({ label: BAR_LABEL[k], value: Math.round(n.scores[k]), hint: LIBRARY_BARS[k] })),
+      bars: (["hot", "audience", "views", "untapped", "easy", "rpm"] as const).map((k) => ({ label: BAR_LABEL[k], value: Math.round(n.scores[k]), hint: LIBRARY_BARS[k] })),
       notes: [
+        n.small?.channels
+          ? {
+              title: "Small channels:",
+              text: `${n.small.hits} of ${n.small.channels} under 100K subscribers got a ${formatCompact(n.small.bar)}+ ${n.format === "shorts" ? "Short" : "video"}.${n.small.medianViews != null ? ` A typical upload of theirs gets ${formatCompact(n.small.medianViews)}.` : ""}`,
+            }
+          : null,
         n.startNote ? { title: "New channels:", text: `${n.startNote}.${n.newcomers.medianBest != null ? ` A typical one's best upload got ${formatCompact(n.newcomers.medianBest)}.` : ""}` } : null,
         { title: "RPM:", text: `${formatMoneyRange(n.rpm)} per 1,000 views. ${tier}.${n.rpmNote ? ` ${n.rpmNote}` : ""}` },
         { title: "To make:", text: n.easeNote },
@@ -1145,7 +1157,7 @@ function LibraryBoard({
   );
 }
 
-const BAR_LABEL = { audience: "Audience", views: "Views", untapped: "Untapped", easy: "Easy start", rpm: "RPM" } as const;
+const BAR_LABEL = { hot: "Small wins", audience: "Audience", views: "Views", untapped: "Untapped", easy: "Easy start", rpm: "RPM" } as const;
 
 function RadarEmpty() {
   return (

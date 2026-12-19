@@ -15,7 +15,7 @@ import { assessNiche, findUnderratedNiches, type UnderratedNiche } from "./under
 
 export type DiscoverFormat = "shorts" | "long_form";
 export type RpmTier = "high" | "mid" | "low";
-export type DiscoverSort = "bets" | "best" | "rpm" | "views" | "audience" | "untapped" | "easy";
+export type DiscoverSort = "bets" | "best" | "hot" | "rpm" | "views" | "audience" | "untapped" | "easy";
 
 const DAY = 86_400_000;
 /** A channel this young counts as new. */
@@ -26,6 +26,28 @@ export const NEWCOMER_BAR: Record<DiscoverFormat, number> = { shorts: 10_000, lo
 const SETTLE_DAYS = 3;
 /** Fewer new channels than this and their record says too little to go on. */
 const MIN_NEWCOMERS = 3;
+
+/** Under this many subscribers a channel counts as small. */
+export const SMALL_SUBS = 100_000;
+/** Views one upload needs for a small channel to count as having hit here. */
+export const SMALL_HIT_BAR: Record<DiscoverFormat, number> = { shorts: 100_000, long_form: 25_000 };
+
+/**
+ * How channels under 100K subscribers do in a niche: the point of the board.
+ * A niche worth starting is one where small channels keep getting big views,
+ * not one with a big audience that only watches the big accounts.
+ */
+export interface SmallChannels {
+  /** Small channels posting here with at least one upload old enough to judge. */
+  channels: number;
+  /** How many of them have an upload past SMALL_HIT_BAR. */
+  hits: number;
+  bar: number;
+  /** Views on a typical small-channel upload here. */
+  medianViews: number | null;
+  /** The biggest small-channel upload, as proof. */
+  best: { youtubeVideoId: string; title: string; channelTitle: string; views: number; subscribers: number } | null;
+}
 
 /** How channels under a year old are doing in a niche: the real test of "easy to start". */
 export interface Newcomers {
@@ -58,8 +80,12 @@ export interface DiscoveredNiche extends UnderratedNiche {
    */
   monthlyViews: number;
   newcomers: Newcomers;
-  /** 0-100 each. Easy blends how new channels actually do with how much work the videos take. */
-  scores: { rpm: number; views: number; audience: number; untapped: number; easy: number };
+  small: SmallChannels;
+  /**
+   * 0-100 each. Hot is how often small channels get big views here. Easy blends
+   * how new channels actually do with how much work the videos take.
+   */
+  scores: { hot: number; rpm: number; views: number; audience: number; untapped: number; easy: number };
   /** Plain-words reasons it's easy or hard to make. */
   easeNote: string;
   /** How new channels have done here, in one line; null with too few to tell. */
@@ -182,6 +208,60 @@ export function newcomersIn(videos: readonly NicheVideo[], channels: ReadonlyMap
   };
 }
 
+/** How channels under 100K subscribers have done with their uploads in a niche. */
+export function smallChannelsIn(videos: readonly NicheVideo[], channels: ReadonlyMap<string, NicheChannel>, format: DiscoverFormat, now: Date): SmallChannels {
+  const bar = SMALL_HIT_BAR[format];
+  const best = new Map<string, NicheVideo>();
+  const views: number[] = [];
+  for (const video of videos) {
+    const subs = channels.get(video.channel_id)?.subscriber_count;
+    // Unknown size can't count as small: big channels hide their counts too.
+    if (subs === null || subs === undefined || subs >= SMALL_SUBS) continue;
+    if (now.getTime() - Date.parse(video.published_at) < SETTLE_DAYS * DAY) continue;
+    views.push(video.view_count);
+    const top = best.get(video.channel_id);
+    if (!top || video.view_count > top.view_count) best.set(video.channel_id, video);
+  }
+  const tops = [...best.values()];
+  const winner = tops.sort((a, b) => b.view_count - a.view_count)[0];
+  const channel = winner ? channels.get(winner.channel_id) : undefined;
+  return {
+    channels: tops.length,
+    hits: tops.filter((v) => v.view_count >= bar).length,
+    bar,
+    medianViews: views.length ? Math.round(median(views)!) : null,
+    best:
+      winner && channel
+        ? { youtubeVideoId: winner.youtube_video_id, title: winner.title, channelTitle: channel.title, views: winner.view_count, subscribers: channel.subscriber_count ?? 0 }
+        : null,
+  };
+}
+
+/** How many small channels' records a hit rate is pulled toward the usual rate by: two out of two is luck, not proof. */
+const HIT_PRIOR_CHANNELS = 5;
+/** About one small channel in four gets a hit in a typical niche. */
+const HIT_PRIOR_RATE = 0.25;
+
+/**
+ * 0-1: how hot a niche is for small channels. Half how often they hit (pulled
+ * toward the usual rate when few have tried), a third what a typical upload of
+ * theirs gets, the rest how many different ones have hit: ten small channels
+ * hitting is proof, one is a fluke.
+ */
+export function hotScore(small: SmallChannels, format: DiscoverFormat): number {
+  if (small.channels === 0) return 0;
+  const rate = (small.hits + HIT_PRIOR_RATE * HIT_PRIOR_CHANNELS) / (small.channels + HIT_PRIOR_CHANNELS);
+  // A typical Short from a small channel: 2K views is nothing, 200K is as good as it gets. Long-form runs 4x smaller.
+  const floor = format === "shorts" ? 2_000 : 500;
+  const measured = clamp01(Math.log10(Math.max(small.medianViews ?? 0, 1) / floor) / 2);
+  // One small channel's typical upload is that channel, not the niche: pulled toward middling until a few have posted.
+  const sure = small.channels / (small.channels + HIT_PRIOR_CHANNELS);
+  const typical = sure * measured + (1 - sure) * 0.4;
+  const proof = clamp01(Math.log2(small.hits + 1) / Math.log2(16));
+  // A 60% hit rate is as good as it gets.
+  return clamp01(0.5 * clamp01(rate / 0.6) + 0.3 * typical + 0.2 * proof);
+}
+
 /**
  * Views a month flowing to a niche's recent uploads: each upload's views per day
  * so far, times 30, times how many library uploads it stands for in the sample.
@@ -223,6 +303,7 @@ export function scoreNiche(
   const ease = easeFor(niche.term, category, format, minutes);
   const newcomers = newcomersIn(videos, context.channels ?? new Map(), format, now);
   const monthlyViews = monthlyViewsOf(videos, now, context.weightOf);
+  const small = smallChannelsIn(videos, context.channels ?? new Map(), format, now);
 
   // RPM on a log scale so $20 isn't 10x better than $2 in the ranking, just clearly better.
   const rpmScore = format === "shorts" ? clamp01(Math.log10(mid / 0.015) / Math.log10(0.25 / 0.015)) : clamp01(Math.log10(mid / 0.8) / Math.log10(20 / 0.8));
@@ -241,6 +322,7 @@ export function scoreNiche(
   const easy = proven === null ? ease.score : 0.6 * proven + 0.4 * ease.score;
 
   const scores = {
+    hot: Math.round(hotScore(small, format) * 100),
     rpm: Math.round(rpmScore * 100),
     views: Math.round(viewsScore * 100),
     audience: Math.round(audienceScore * 100),
@@ -259,6 +341,7 @@ export function scoreNiche(
     medianMinutes: minutes === null ? null : Math.round(minutes),
     monthlyViews,
     newcomers,
+    small,
     scores,
     easeNote: ease.note,
     startNote: proven === null ? null : `${newcomers.hits} of ${newcomers.channels} channels started this year got a ${formatBar(newcomers.bar)}+ video`,
@@ -266,7 +349,12 @@ export function scoreNiche(
   };
 }
 
-const TOTAL_WEIGHTS = { rpm: 0.25, views: 0.15, audience: 0.15, untapped: 0.25, easy: 0.2 } as const;
+/**
+ * What the overall number weighs. Hot leads: small channels getting big views is
+ * what makes a niche worth starting. A big audience that only watches the big
+ * accounts, or a niche that pays well but nobody small breaks into, ranks below it.
+ */
+const TOTAL_WEIGHTS = { hot: 0.35, audience: 0.15, untapped: 0.15, views: 0.1, rpm: 0.15, easy: 0.1 } as const;
 
 /**
  * One 0-100 number for a niche. A plain average let a niche that pays nothing or
@@ -393,7 +481,7 @@ export function discoverNiches(
 const SPAM = /\b(s[e3]x|sexy|nsfw|erotic|onlyfans|nude|kissing (?:massage|scene)|hot kiss(?:ing)?|hot videos?|young wife|oil massage|hot massage)\b/i;
 
 /** Mined phrases that pass every test and still aren't something to start a channel on. */
-const NOT_NICHES = new Set(["explains", "explained", "person business", "camera phone", "30th anniversary", "sales", "lifestyle", "easter egg", "admin abuse", "iso hemlock", "software", "beginner friendly", "tech reviews"]);
+const NOT_NICHES = new Set(["explains", "explained", "person business", "camera phone", "30th anniversary", "sales", "lifestyle", "easter egg", "admin abuse", "iso hemlock", "software", "beginner friendly", "tech reviews", "open world", "launch trailer", "early access", "esports"]);
 
 /** Candidates the miner hands over; most fall to the checks below, so it mines well past what's shown. */
 const MINE_MAX = 1_500;
@@ -488,11 +576,22 @@ function sameNiche(a: UnderratedNiche, b: UnderratedNiche, aIds: Set<string>, bI
   return shared / Math.min(aIds.size, bIds.size) >= 0.6;
 }
 
-/** What a best bet has to be good at. Pay only breaks ties: in gaming it's who watches, not the niche. */
-const BET_PARTS = ["easy", "audience", "views", "untapped"] as const;
+/**
+ * What a best bet is judged on, and how much each counts: a big audience that
+ * small channels still break into. Small channels hitting leads and audience
+ * comes next, so a hot niche nobody watches doesn't top it; untapped keeps out
+ * the crowded ones everyone already makes (Fortnite: a huge audience, 5% of it
+ * on small channels). Pay counts a little, and is where a kids' audience shows.
+ */
+const BET_WEIGHTS = { hot: 0.4, audience: 0.25, views: 0.05, untapped: 0.15, rpm: 0.1, easy: 0.05 } as const;
+/** What has to hold up for "strong on everything": not hot alone. */
+const ALL_ROUND_PARTS = ["hot", "audience", "views", "untapped"] as const;
 
 /** What ranking a niche needs: enough to rank yesterday's board, kept without its examples, the same way as today's. */
 export type Rankable = Pick<DiscoveredNiche, "scores" | "total">;
+
+/** A part of the score, 0 when a board from before it existed doesn't have it. */
+const part = (n: Rankable, key: keyof DiscoveredNiche["scores"]) => n.scores[key] ?? 0;
 
 /** 0-1 for each niche: where it stands in this list, 1 = top. Ties share a rank. */
 function percentiles<T extends Rankable>(niches: readonly T[], value: (n: T) => number): Map<T, number> {
@@ -500,8 +599,12 @@ function percentiles<T extends Rankable>(niches: readonly T[], value: (n: T) => 
   const out = new Map<T, number>();
   for (const n of niches) {
     const v = value(n);
-    const below = values.filter((x) => x < v).length;
-    const equal = values.filter((x) => x === v).length;
+    let below = 0;
+    let equal = 0;
+    for (const x of values) {
+      if (x < v) below += 1;
+      else if (x === v) equal += 1;
+    }
     out.set(n, niches.length > 1 ? (below + (equal - 1) / 2) / (niches.length - 1) : 1);
   }
   return out;
@@ -514,19 +617,35 @@ function percentiles<T extends Rankable>(niches: readonly T[], value: (n: T) => 
  * as well as across all niches.
  */
 export function allRoundScores<T extends Rankable>(niches: readonly T[]): Map<T, { weakest: number; pay: number }> {
-  const ranks = BET_PARTS.map((part) => percentiles(niches, (n) => n.scores[part]));
-  const pay = percentiles(niches, (n) => n.scores.rpm);
+  const ranks = ALL_ROUND_PARTS.map((key) => percentiles(niches, (n) => part(n, key)));
+  const pay = percentiles(niches, (n) => part(n, "rpm"));
   return new Map(niches.map((n) => [n, { weakest: Math.min(...ranks.map((r) => r.get(n)!)), pay: pay.get(n)! }]));
 }
 
+/**
+ * Best bets: where each niche stands against the rest of the list on what
+ * matters, weighted, with a quarter on its weakest showing so a niche that's
+ * hot but tiny, or huge but closed to small channels, doesn't top it.
+ */
+function betScores<T extends Rankable>(niches: readonly T[]): Map<T, number> {
+  const keys = Object.keys(BET_WEIGHTS) as (keyof typeof BET_WEIGHTS)[];
+  const ranks = new Map(keys.map((key) => [key, percentiles(niches, (n) => part(n, key))]));
+  return new Map(
+    niches.map((n) => {
+      let weighted = 0;
+      for (const key of keys) weighted += BET_WEIGHTS[key] * ranks.get(key)!.get(n)!;
+      const weakest = Math.min(...ALL_ROUND_PARTS.map((key) => ranks.get(key)!.get(n)!));
+      return [n, 0.75 * weighted + 0.25 * weakest];
+    }),
+  );
+}
+
 export function sortDiscovered<T extends Rankable>(niches: readonly T[], sort: DiscoverSort): T[] {
-  const round = sort === "bets" ? allRoundScores(niches) : null;
+  const bets = sort === "bets" ? betScores(niches) : null;
   const key: Record<DiscoverSort, (n: T) => number> = {
-    bets: (n) => {
-      const r = round!.get(n)!;
-      return 0.8 * r.weakest + 0.2 * r.pay + n.total / 10_000;
-    },
+    bets: (n) => bets!.get(n)! + n.total / 10_000,
     best: (n) => n.total,
+    hot: (n) => part(n, "hot") * 10 + n.total / 100,
     rpm: (n) => n.scores.rpm * 10 + n.total / 100,
     views: (n) => n.scores.views * 10 + n.total / 100,
     audience: (n) => n.scores.audience * 10 + n.total / 100,

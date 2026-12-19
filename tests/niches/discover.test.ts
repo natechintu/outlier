@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NicheChannel, NicheVideo } from "@/lib/niches/analysis";
-import { easeFor, libraryWeights, looksLikeNiche, monthlyViewsOf, newcomersIn, rpmTierOf, sortDiscovered, totalScore, type DiscoveredNiche } from "@/lib/niches/discover";
+import { easeFor, hotScore, libraryWeights, smallChannelsIn, looksLikeNiche, monthlyViewsOf, newcomersIn, rpmTierOf, sortDiscovered, totalScore, type DiscoveredNiche } from "@/lib/niches/discover";
 import { adjustRpm, audienceAdjustment } from "@/lib/niches/revenue";
 
 const NOW = new Date("2026-10-07T00:00:00Z");
@@ -60,11 +60,26 @@ describe("discover", () => {
   });
 
   it("puts niches strong on everything ahead of ones great at one thing", () => {
-    const allRound = niche("all round", { rpm: 30, views: 60, audience: 60, untapped: 60, easy: 60 }, 60);
-    const oneTrick = niche("one trick", { rpm: 30, views: 99, audience: 99, untapped: 99, easy: 10 }, 70);
-    const weak = niche("weak", { rpm: 30, views: 20, audience: 20, untapped: 20, easy: 20 }, 20);
+    const allRound = niche("all round", { hot: 60, rpm: 30, views: 60, audience: 60, untapped: 60, easy: 60 }, 60);
+    const oneTrick = niche("one trick", { hot: 10, rpm: 30, views: 99, audience: 99, untapped: 99, easy: 60 }, 70);
+    const weak = niche("weak", { hot: 20, rpm: 30, views: 20, audience: 20, untapped: 20, easy: 20 }, 20);
     expect(sortDiscovered([oneTrick, weak, allRound], "best")[0]).toBe(oneTrick);
     expect(sortDiscovered([oneTrick, weak, allRound], "bets").map((n) => n.term)).toEqual(["all round", "one trick", "weak"]);
+  });
+
+  it("ranks a big niche small channels break into over a bigger one only the big accounts get watched in", () => {
+    // Fortnite: a huge audience, almost none of it on small channels.
+    const crowded = niche("crowded", { hot: 45, rpm: 25, views: 65, audience: 90, untapped: 20, easy: 90 }, 40);
+    const open = niche("open", { hot: 70, rpm: 45, views: 60, audience: 55, untapped: 65, easy: 85 }, 60);
+    const tiny = niche("tiny", { hot: 75, rpm: 45, views: 40, audience: 5, untapped: 70, easy: 85 }, 35);
+    const middling = niche("middling", { hot: 50, rpm: 45, views: 50, audience: 50, untapped: 40, easy: 85 }, 45);
+    expect(sortDiscovered([crowded, tiny, middling, open], "bets")[0]!.term).toBe("open");
+    expect(sortDiscovered([crowded, tiny, middling, open], "hot").map((n) => n.term)).toEqual(["tiny", "open", "middling", "crowded"]);
+  });
+
+  it("ranks a board kept before small-channel hits were scored without failing", () => {
+    const old = { term: "old", scores: { rpm: 50, views: 50, audience: 50, untapped: 50, easy: 50 }, total: 50 } as unknown as DiscoveredNiche;
+    expect(sortDiscovered([old, niche("new", { hot: 50, rpm: 50, views: 50, audience: 50, untapped: 50, easy: 50 })], "bets")).toHaveLength(2);
   });
 
 
@@ -117,13 +132,42 @@ describe("discover", () => {
 
 describe("totalScore", () => {
   it("drags a niche down for one weak part instead of averaging it away", () => {
-    const even = totalScore({ rpm: 60, views: 60, audience: 60, untapped: 60, easy: 60 });
-    const lopsided = totalScore({ rpm: 5, views: 80, audience: 80, untapped: 80, easy: 80 });
+    const even = totalScore({ hot: 60, rpm: 60, views: 60, audience: 60, untapped: 60, easy: 60 });
+    const lopsided = totalScore({ hot: 80, rpm: 5, views: 80, audience: 80, untapped: 80, easy: 80 });
     expect(lopsided).toBeLessThan(even);
   });
 
   it("spreads strong and weak niches apart", () => {
-    expect(totalScore({ rpm: 85, views: 85, audience: 85, untapped: 85, easy: 85 })).toBeGreaterThanOrEqual(95);
-    expect(totalScore({ rpm: 30, views: 30, audience: 30, untapped: 30, easy: 30 })).toBeLessThanOrEqual(15);
+    expect(totalScore({ hot: 85, rpm: 85, views: 85, audience: 85, untapped: 85, easy: 85 })).toBeGreaterThanOrEqual(95);
+    expect(totalScore({ hot: 30, rpm: 30, views: 30, audience: 30, untapped: 30, easy: 30 })).toBeLessThanOrEqual(15);
+  });
+});
+
+describe("smallChannelsIn and hotScore", () => {
+  const now = new Date("2026-12-19T00:00:00Z");
+  const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const ch = (id: string, subs: number | null) => [id, { id, youtube_channel_id: id, title: `Channel ${id}`, thumbnail_url: null, subscriber_count: subs }] as const;
+  const up = (id: string, channel: string, views: number, days = 10) =>
+    ({ id, youtube_video_id: id, channel_id: channel, title: id, tags: [], format: "short", view_count: views, like_count: null, comment_count: null, published_at: ago(days), outlier_score: null }) as NicheVideo;
+
+  it("counts only channels under 100K subscribers, judged on settled uploads", () => {
+    const channels = new Map([ch("a", 5_000), ch("b", 40_000), ch("big", 2_000_000), ch("hidden", null)]);
+    const small = smallChannelsIn(
+      [up("a1", "a", 250_000), up("a2", "a", 20_000), up("b1", "b", 30_000), up("b2", "b", 900_000, 1), up("big1", "big", 5_000_000), up("h1", "hidden", 3_000_000)],
+      channels,
+      "shorts",
+      now,
+    );
+    expect(small).toMatchObject({ channels: 2, hits: 1, bar: 100_000, medianViews: 30_000 });
+    expect(small.best?.channelTitle).toBe("Channel a");
+  });
+
+  it("scores many small channels hitting above one lucky one, and a niche where they get nothing lowest", () => {
+    const many = hotScore({ channels: 20, hits: 10, bar: 100_000, medianViews: 60_000, best: null }, "shorts");
+    const lucky = hotScore({ channels: 1, hits: 1, bar: 100_000, medianViews: 400_000, best: null }, "shorts");
+    const cold = hotScore({ channels: 30, hits: 1, bar: 100_000, medianViews: 3_000, best: null }, "shorts");
+    expect(many).toBeGreaterThan(lucky);
+    expect(lucky).toBeGreaterThan(cold);
+    expect(hotScore({ channels: 0, hits: 0, bar: 100_000, medianViews: null, best: null }, "shorts")).toBe(0);
   });
 });
